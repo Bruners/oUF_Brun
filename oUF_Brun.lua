@@ -1533,7 +1533,7 @@ do
 
 	local function SetFrameAlpha(frame, alpha)
 		frame:SetAlpha(alpha)
-		if frame.Portrait and frame.Portrait.SetModelAlpha then
+		if frame.Portrait and frame.Portrait.SetModelAlpha and not issecretvalue(alpha) then
 			frame.Portrait:SetModelAlpha(alpha)
 		end
 	end
@@ -1562,6 +1562,7 @@ do
 		fadeFrames[frame] = nil
 
 		local startAlpha = frame:GetAlpha()
+		if issecretvalue(startAlpha) then startAlpha = 1 end
 		if startAlpha == endAlpha then return end
 
 		local info = frame._brunFade
@@ -2689,11 +2690,14 @@ local function CreatePortrait(self, side)
 		portrait:SetAllPoints(holder)
 		portrait.PostUpdate = function(element)
 			if element.SetModelAlpha and self.GetAlpha then
-				element:SetModelAlpha(self:GetAlpha())
+				local alpha = self:GetAlpha()
+				if not issecretvalue(alpha) then
+					element:SetModelAlpha(alpha)
+				end
 			end
 		end
 		hooksecurefunc(self, "SetAlpha", function(_, alpha)
-			if portrait.SetModelAlpha then
+			if portrait.SetModelAlpha and not issecretvalue(alpha) then
 				portrait:SetModelAlpha(alpha)
 			end
 		end)

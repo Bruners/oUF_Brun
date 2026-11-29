@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.2.1
+
+### Fixed
+- Guarded `SetModelAlpha` and `GetAlpha` on 3D `PlayerModel` portraits and out-of-combat fader transitions against secret values on tainted `SecureStateDriver` / range updates.
+
 ## v2.2.0
 
 ### Added
