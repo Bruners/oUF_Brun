@@ -30,6 +30,7 @@ local oUF_Brun = {
 	Party = { "TOPLEFT", UIParent, "TOPLEFT", 20, -50 },
 	Raid = { "TOPLEFT", UIParent, "TOPLEFT", 20, -410 },
 	Boss = { "RIGHT", UIParent, "RIGHT", -50, 150 },
+	Arena = { "RIGHT", UIParent, "RIGHT", -50, 150 },
 	Runeframe = { "TOPLEFT", "oUF_player", "BOTTOMLEFT", 0, -20 },
 	Swing = { "CENTER", UIParent, "CENTER", 0, -295 },
 }
@@ -1243,6 +1244,7 @@ local function PostUpdateThreat(element, _, status, color)
 		if frame.ThreatBorder then frame.ThreatBorder:Hide() end
 		if frame.ThreatGlow then frame.ThreatGlow:Hide() end
 		if frame.ThreatBadge then frame.ThreatBadge:Hide() end
+		if ns.StopThreatCustomGlow then ns.StopThreatCustomGlow(frame) end
 		return
 	end
 
@@ -1266,6 +1268,14 @@ local function PostUpdateThreat(element, _, status, color)
 		border:Show()
 	elseif frame.ThreatBorder then
 		frame.ThreatBorder:Hide()
+	end
+
+	if style == "pixel" or style == "autocast" then
+		if ns.StartThreatCustomGlow then
+			ns.StartThreatCustomGlow(frame, style, r, g, b)
+		end
+	elseif ns.StopThreatCustomGlow then
+		ns.StopThreatCustomGlow(frame)
 	end
 
 	if style == "glow" or style == "both" then
@@ -1544,553 +1554,6 @@ do
 end
 
 --===================================================--
--- HealKit-Style Click-Casting (Party & Raid Frames)
---===================================================--
-
-local RegisterClickCastFrame
-local UpdateAllClickCastFrames
-local GetClickCastBindingsList
-local ResetClassClickCastBindings
-local GetPlayerSpellbookSpells
-local GetClickCastSummary
-
-do
-	local CLICKCAST_SPELL_IDS = {
-		-- Priest
-		["Flash Heal"] = 2061,
-		["Heal"] = { 2054, 2060 },
-		["Lesser Heal"] = 2050,
-		["Renew"] = 139,
-		["Power Word: Shield"] = 17,
-		["Greater Heal"] = 2060,
-		["Penance"] = { 402261, 47540 },
-		["Prayer of Mending"] = { 401859, 33076 },
-		["Power Word: Radiance"] = 194509,
-		["Purify"] = 527,
-		["Dispel Magic"] = 527,
-		["Purify Disease"] = 213634,
-		["Abolish Disease"] = 552,
-		["Cure Disease"] = 528,
-		["Resurrection"] = 2006,
-		-- Druid
-		["Regrowth"] = 8936,
-		["Healing Touch"] = 5185,
-		["Rejuvenation"] = 774,
-		["Lifebloom"] = 33763,
-		["Swiftmend"] = 18562,
-		["Wild Growth"] = { 408120, 48438 },
-		["Nature's Cure"] = 88423,
-		["Remove Corruption"] = 2782,
-		["Remove Curse"] = 2782,
-		["Abolish Poison"] = 2893,
-		["Cure Poison"] = 8946,
-		["Revive"] = { 1237949, 50769 },
-		-- Paladin
-		["Flash of Light"] = 19750,
-		["Holy Light"] = { 635, 82326 },
-		["Word of Glory"] = 85673,
-		["Holy Shock"] = 20473,
-		["Cleanse"] = 4987,
-		["Cleanse Toxins"] = 213644,
-		["Purify (Paladin)"] = 1152,
-		["Blessing of Protection"] = 1022,
-		["Blessing of Freedom"] = 1044,
-		["Light's Vigil"] = 1310911,
-		["Lay on Hands"] = 633,
-		["Redemption"] = 7328,
-		-- Shaman
-		["Healing Surge"] = 8004,
-		["Lesser Healing Wave"] = 8004,
-		["Healing Wave"] = { 331, 77472 },
-		["Riptide"] = { 408521, 61295 },
-		["Chain Heal"] = 1064,
-		["Purify Spirit"] = 77130,
-		["Cleanse Spirit"] = 51886,
-		["Cure Poison (Shaman)"] = { 526, 8946 },
-		["Cure Disease (Shaman)"] = { 2870, 528 },
-		["Ancestral Spirit"] = 2008,
-		-- Monk
-		["Vivify"] = 116670,
-		["Renewing Mist"] = 115151,
-		["Enveloping Mist"] = 124682,
-		["Soothing Mist"] = 115175,
-		["Detox"] = { 115450, 218164 },
-		["Life Cocoon"] = 116849,
-		["Revival"] = 115310,
-		["Resuscitate"] = 115178,
-		-- Evoker
-		["Living Flame"] = 361469,
-		["Echo"] = 364343,
-		["Verdant Embrace"] = 360995,
-		["Spiritbloom"] = 367226,
-		["Emerald Blossom"] = 355916,
-		["Dream Breath"] = 355936,
-		["Naturalize"] = 360823,
-		["Expunge"] = 365585,
-		["Cauterizing Flame"] = 374251,
-		["Return"] = 361227,
-		-- Mage
-		["Remove Curse (Mage)"] = 475,
-	}
-
-	-- Default presets keep plain Right-Click ("", "2") as the Blizzard Unit Menu so Whisper/Uninvite/Trade work out of the box.
-	local CLASS_CLICKCAST_PRESETS = {
-		PRIEST = {
-			{ mod = "", button = "1", action = "spell", spells = { "Flash Heal", "Heal", "Lesser Heal" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Purify", "Dispel Magic", "Purify Disease" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Renew", "Heal" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Power Word: Shield", "Abolish Disease", "Cure Disease", "Purify Disease" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Resurrection" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Penance", "Prayer of Mending", "Greater Heal", "Power Word: Radiance" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		DRUID = {
-			{ mod = "", button = "1", action = "spell", spells = { "Regrowth", "Healing Touch" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Nature's Cure", "Remove Corruption", "Remove Curse" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Rejuvenation" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Swiftmend", "Lifebloom", "Abolish Poison", "Cure Poison" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Revive" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Wild Growth" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		PALADIN = {
-			{ mod = "", button = "1", action = "spell", spells = { "Flash of Light", "Holy Light" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Cleanse", "Cleanse Toxins", "Purify (Paladin)" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Holy Light", "Word of Glory" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Holy Shock", "Blessing of Protection", "Word of Glory" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Redemption" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Lay on Hands", "Light's Vigil", "Blessing of Freedom" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		SHAMAN = {
-			{ mod = "", button = "1", action = "spell", spells = { "Healing Surge", "Lesser Healing Wave", "Healing Wave" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Purify Spirit", "Cleanse Spirit", "Cure Poison (Shaman)", "Cure Disease (Shaman)" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Riptide", "Healing Wave" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Chain Heal", "Cure Disease (Shaman)", "Cure Poison (Shaman)" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Ancestral Spirit" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Chain Heal", "Riptide" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		MONK = {
-			{ mod = "", button = "1", action = "spell", spells = { "Vivify" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Detox" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Renewing Mist" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Enveloping Mist", "Soothing Mist" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Resuscitate" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Life Cocoon", "Revival" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		EVOKER = {
-			{ mod = "", button = "1", action = "spell", spells = { "Living Flame" } },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Naturalize", "Expunge" } },
-			{ mod = "shift-", button = "1", action = "spell", spells = { "Echo", "Verdant Embrace" } },
-			{ mod = "shift-", button = "2", action = "spell", spells = { "Verdant Embrace", "Cauterizing Flame" } },
-			{ mod = "shift-", button = "3", action = "spell", spells = { "Return" } },
-			{ mod = "ctrl-", button = "1", action = "spell", spells = { "Emerald Blossom", "Dream Breath" } },
-			{ mod = "alt-", button = "1", action = "target" },
-		},
-		MAGE = {
-			{ mod = "", button = "1", action = "target" },
-			{ mod = "", button = "2", action = "menu" },
-			{ mod = "", button = "3", action = "spell", spells = { "Remove Curse (Mage)" } },
-		},
-	}
-
-	local VALID_MODS = { [""] = true, ["shift-"] = true, ["ctrl-"] = true, ["alt-"] = true }
-	local VALID_BUTTONS = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true }
-	local FALLBACK_MODS = { "alt-", "ctrl-", "shift-", "ctrl-alt-" }
-	local MOD_LABELS = { [""] = "", ["shift-"] = "Shift+", ["ctrl-"] = "Ctrl+", ["alt-"] = "Alt+", ["ctrl-alt-"] = "Ctrl+Alt+" }
-	local BTN_LABELS = { ["1"] = "Left", ["2"] = "Right", ["3"] = "Middle", ["4"] = "Btn 4", ["5"] = "Btn 5" }
-
-	local function FormatComboLabel(mod, button)
-		return (MOD_LABELS[mod or ""] or (mod or "")) .. (BTN_LABELS[button or "1"] or ("Btn " .. tostring(button)))
-	end
-
-	local function GetSpellDisplayInfo(idOrName)
-		if C_Spell and C_Spell.GetSpellInfo then
-			return C_Spell.GetSpellInfo(idOrName)
-		elseif GetSpellInfo then
-			local name, _, icon, _, _, _, spellID = GetSpellInfo(idOrName)
-			if name then
-				return { name = name, iconID = icon, spellID = spellID }
-			end
-		end
-	end
-
-	local function IsSpellKnownInSpellbook(spellID, localizedName)
-		local byName = localizedName and GetSpellDisplayInfo(localizedName)
-		if byName and byName.name then
-			return byName.name
-		end
-		if C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook and C_SpellBook.IsSpellKnownOrInSpellBook(spellID, 0, false) then
-			return localizedName
-		end
-		if C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(spellID) then
-			return localizedName
-		end
-		if IsSpellKnown and IsSpellKnown(spellID) then
-			return localizedName
-		end
-		return nil
-	end
-
-	local function ResolveSpellKey(spellKey)
-		local entry = CLICKCAST_SPELL_IDS[spellKey]
-		if not entry then return nil end
-		if type(entry) == "table" then
-			for _, spellID in ipairs(entry) do
-				local info = GetSpellDisplayInfo(spellID)
-				if info and info.name then
-					local known = IsSpellKnownInSpellbook(spellID, info.name)
-					if known then return known end
-				end
-			end
-		else
-			local info = GetSpellDisplayInfo(entry)
-			if info and info.name then
-				return IsSpellKnownInSpellbook(entry, info.name)
-			end
-		end
-		return nil
-	end
-
-	local function BuildDefaultClassBindings()
-		local preset = CLASS_CLICKCAST_PRESETS[playerClass]
-		local out = {}
-		local seenCombo = {}
-		local hasMenu, hasTarget, hasLeftSpell = false, false, false
-
-		if preset then
-			for _, slot in ipairs(preset) do
-				local mod = slot.mod or ""
-				local button = slot.button or "1"
-				local combo = mod .. button
-				if not seenCombo[combo] then
-					if slot.action == "menu" or slot.action == "target" or slot.action == "focus" or slot.action == "assist" then
-						table.insert(out, {
-							enabled = true,
-							mod = mod,
-							button = button,
-							action = slot.action,
-							spell = "",
-						})
-						seenCombo[combo] = true
-						if slot.action == "menu" then hasMenu = true end
-						if slot.action == "target" then hasTarget = true end
-					elseif slot.spells then
-						local spellName
-						for _, key in ipairs(slot.spells) do
-							spellName = ResolveSpellKey(key)
-							if spellName then break end
-						end
-						if spellName then
-							table.insert(out, {
-								enabled = true,
-								mod = mod,
-								button = button,
-								action = "spell",
-								spell = spellName,
-							})
-							seenCombo[combo] = true
-							if mod == "" and button == "1" then hasLeftSpell = true end
-						end
-					end
-				end
-			end
-		end
-
-		if #out == 0 then
-			table.insert(out, { enabled = true, mod = "", button = "1", action = "target", spell = "" })
-			table.insert(out, { enabled = true, mod = "", button = "2", action = "menu", spell = "" })
-			return out
-		end
-
-		if not hasMenu and not seenCombo["2"] then
-			table.insert(out, 2, { enabled = true, mod = "", button = "2", action = "menu", spell = "" })
-			seenCombo["2"] = true
-		end
-		if hasLeftSpell and not hasTarget and not seenCombo["alt-1"] then
-			table.insert(out, { enabled = true, mod = "alt-", button = "1", action = "target", spell = "" })
-		end
-		return out
-	end
-
-	GetClickCastBindingsList = function()
-		if not ns.GetClickCastDB then return {} end
-		local db = ns.GetClickCastDB()
-		if type(db[playerClass]) ~= "table" then
-			db[playerClass] = BuildDefaultClassBindings()
-		end
-		return db[playerClass]
-	end
-
-	GetPlayerSpellbookSpells = function()
-		local seen = {}
-		if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookSkillLineInfo and C_SpellBook.GetSpellBookItemInfo then
-			local numLines = C_SpellBook.GetNumSpellBookSkillLines() or 0
-			local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
-			local spellType = (Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell) or "SPELL"
-			for line = 1, numLines do
-				local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
-				if info and not info.isGuild and (not info.offSpecID or info.offSpecID == 0) then
-					local startIdx = (info.itemIndexOffset or 0) + 1
-					local endIdx = (info.itemIndexOffset or 0) + (info.numSpellBookItems or 0)
-					for slot = startIdx, endIdx do
-						local item = C_SpellBook.GetSpellBookItemInfo(slot, bank)
-						if item and item.itemType == spellType and not item.isPassive and not item.isOffSpec and item.name and item.name ~= "" then
-							seen[item.name] = true
-						end
-					end
-				end
-			end
-		elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemInfo then
-			local numTabs = GetNumSpellTabs() or 0
-			local bookType = BOOKTYPE_SPELL or "spell"
-			for tab = 1, numTabs do
-				local _, _, offset, numSlots, isGuild, offspecID = GetSpellTabInfo(tab)
-				if not isGuild and (not offspecID or offspecID == 0) then
-					for slot = (offset or 0) + 1, (offset or 0) + (numSlots or 0) do
-						local itemType, spellID = GetSpellBookItemInfo(slot, bookType)
-						local name = GetSpellBookItemName and GetSpellBookItemName(slot, bookType)
-						local passive = IsPassiveSpell and (IsPassiveSpell(slot, bookType) or (spellID and IsPassiveSpell(spellID)))
-						if itemType == "SPELL" and name and name ~= "" and not passive then
-							seen[name] = true
-						end
-					end
-				end
-			end
-		end
-
-		for spellKey in pairs(CLICKCAST_SPELL_IDS) do
-			local known = ResolveSpellKey(spellKey)
-			if known and known ~= "" then
-				seen[known] = true
-			end
-		end
-
-		local out = {}
-		for name in pairs(seen) do
-			table.insert(out, name)
-		end
-		table.sort(out)
-		return out
-	end
-
-	local clickCastFrames = {}
-	local pendingHeaderRegister = {}
-	local pendingClickCastUpdate = false
-	local lastSummary = {
-		enabledCount = 0,
-		menuCombo = "Right (Default)",
-		targetCombo = "Left (Default)",
-		menuAutoFallback = false,
-	}
-
-	local function SetManagedAttr(frame, attrs, key, val)
-		if attrs[key] ~= val then
-			frame:SetAttribute(key, val)
-			attrs[key] = val
-		end
-	end
-
-	local function ClearManagedAttrs(frame)
-		local attrs = frame._brunClickCastAttrs
-		if not attrs then return end
-		for key in pairs(attrs) do
-			frame:SetAttribute(key, nil)
-		end
-		frame._brunClickCastAttrs = nil
-	end
-
-	local function ResolveClickCastPlan()
-		if not enableClickCast then
-			lastSummary = {
-				enabledCount = 0,
-				menuCombo = "Right (Default)",
-				targetCombo = "Left (Default)",
-				menuAutoFallback = false,
-			}
-			return nil
-		end
-
-		local bindings = GetClickCastBindingsList()
-		local plan = {}
-		local seenCombo = {}
-		local enabledCount = 0
-		local menuCombo = nil
-		local targetCombo = nil
-		local menuAutoFallback = false
-
-		for _, entry in ipairs(bindings) do
-			if type(entry) == "table" and entry.enabled ~= false then
-				local mod = VALID_MODS[entry.mod] and entry.mod or ""
-				local button = VALID_BUTTONS[entry.button] and entry.button or "1"
-				local combo = mod .. button
-				if not seenCombo[combo] then
-					local act = entry.action or "spell"
-					if act == "spell" then
-						local spellName = type(entry.spell) == "string" and entry.spell:match("^%s*(.-)%s*$") or ""
-						if spellName ~= "" then
-							plan[mod .. "type" .. button] = "spell"
-							plan[mod .. "spell" .. button] = spellName
-							seenCombo[combo] = true
-							enabledCount = enabledCount + 1
-						end
-					elseif act == "menu" then
-						plan[mod .. "type" .. button] = "__MENU__"
-						seenCombo[combo] = true
-						enabledCount = enabledCount + 1
-						if not menuCombo then menuCombo = FormatComboLabel(mod, button) end
-					elseif act == "target" or act == "focus" or act == "assist" then
-						plan[mod .. "type" .. button] = act
-						seenCombo[combo] = true
-						enabledCount = enabledCount + 1
-						if act == "target" and not targetCombo then
-							targetCombo = FormatComboLabel(mod, button)
-						end
-					end
-				end
-			end
-		end
-
-		-- Guarantee Blizzard unit context menu & targeting remain reachable even when plain Right/Left are overridden.
-		if not menuCombo then
-			if not seenCombo["2"] then
-				menuCombo = "Right (Default)"
-			else
-				for _, fbMod in ipairs(FALLBACK_MODS) do
-					if not seenCombo[fbMod .. "2"] then
-						plan[fbMod .. "type2"] = "__MENU__"
-						seenCombo[fbMod .. "2"] = true
-						menuCombo = FormatComboLabel(fbMod, "2") .. " (Auto)"
-						menuAutoFallback = true
-						break
-					end
-				end
-			end
-		end
-
-		if not targetCombo then
-			if not seenCombo["1"] then
-				targetCombo = "Left (Default)"
-			else
-				for _, fbMod in ipairs(FALLBACK_MODS) do
-					if not seenCombo[fbMod .. "1"] then
-						plan[fbMod .. "type1"] = "target"
-						seenCombo[fbMod .. "1"] = true
-						targetCombo = FormatComboLabel(fbMod, "1") .. " (Auto)"
-						break
-					end
-				end
-			end
-		end
-
-		lastSummary = {
-			enabledCount = enabledCount,
-			menuCombo = menuCombo or "Unbound",
-			targetCombo = targetCombo or "Unbound",
-			menuAutoFallback = menuAutoFallback,
-		}
-
-		if not next(plan) then return nil end
-		return plan
-	end
-
-	GetClickCastSummary = function()
-		return lastSummary
-	end
-
-	local function ApplyClickCastToFrame(frame, plan)
-		if not frame then return end
-		if InCombatLockdown() then
-			pendingClickCastUpdate = true
-			return
-		end
-		if pendingHeaderRegister[frame] then
-			if _G.ClickCastHeader and _G.ClickCastHeader.RegisterFrame then
-				pcall(_G.ClickCastHeader.RegisterFrame, _G.ClickCastHeader, frame)
-			end
-			pendingHeaderRegister[frame] = nil
-		end
-		if not enableClickCast or not plan then
-			ClearManagedAttrs(frame)
-			return
-		end
-		local attrs = frame._brunClickCastAttrs
-		if not attrs then
-			attrs = {}
-			frame._brunClickCastAttrs = attrs
-		end
-		local defaultMenu = frame._brunDefaultMenuType or frame:GetAttribute("*type2") or "togglemenu"
-		for key in pairs(attrs) do
-			if plan[key] == nil then
-				frame:SetAttribute(key, nil)
-				attrs[key] = nil
-			end
-		end
-		for key, val in pairs(plan) do
-			local resolved = (val == "__MENU__") and defaultMenu or val
-			SetManagedAttr(frame, attrs, key, resolved)
-		end
-	end
-
-	RegisterClickCastFrame = function(frame)
-		if not frame or clickCastFrames[frame] then return end
-		clickCastFrames[frame] = true
-		frame._brunDefaultMenuType = frame:GetAttribute("*type2") or "togglemenu"
-		_G.ClickCastFrames = _G.ClickCastFrames or {}
-		if not _G.ClickCastFrames[frame] then
-			_G.ClickCastFrames[frame] = true
-		end
-		if InCombatLockdown() then
-			pendingHeaderRegister[frame] = true
-			pendingClickCastUpdate = true
-			return
-		end
-		if _G.ClickCastHeader and _G.ClickCastHeader.RegisterFrame then
-			pcall(_G.ClickCastHeader.RegisterFrame, _G.ClickCastHeader, frame)
-		end
-		ApplyClickCastToFrame(frame, ResolveClickCastPlan())
-	end
-
-	UpdateAllClickCastFrames = function()
-		if InCombatLockdown() then
-			pendingClickCastUpdate = true
-			return
-		end
-		pendingClickCastUpdate = false
-		local plan = ResolveClickCastPlan()
-		for frame in pairs(clickCastFrames) do
-			ApplyClickCastToFrame(frame, plan)
-		end
-	end
-
-	ResetClassClickCastBindings = function()
-		if ns.GetClickCastDB then
-			ns.GetClickCastDB()[playerClass] = BuildDefaultClassBindings()
-		end
-		UpdateAllClickCastFrames()
-		return GetClickCastBindingsList()
-	end
-
-	local ccWatcher = CreateFrame("Frame")
-	ccWatcher:RegisterEvent("PLAYER_LOGIN")
-	ccWatcher:RegisterEvent("SPELLS_CHANGED")
-	ccWatcher:RegisterEvent("PLAYER_TALENT_UPDATE")
-	ccWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
-	ccWatcher:SetScript("OnEvent", function(_, event)
-		if event == "PLAYER_REGEN_ENABLED" and not pendingClickCastUpdate then return end
-		UpdateAllClickCastFrames()
-	end)
-end
-
---===================================================--
 -- Saved Options Bridge & Edit Mode Movers
 --===================================================--
 
@@ -2131,6 +1594,9 @@ local function ApplyHealthColors()
 					obj.Health:ForceUpdate()
 				end
 			end
+			if ns.showPlayerClass and obj.UpdateTags then
+				obj:UpdateTags()
+			end
 		end
 	end
 
@@ -2150,6 +1616,7 @@ local function ApplyThreatSettings()
 				if obj.ThreatBorder then obj.ThreatBorder:Hide() end
 				if obj.ThreatGlow then obj.ThreatGlow:Hide() end
 				if obj.ThreatBadge then obj.ThreatBadge:Hide() end
+				if ns.StopThreatCustomGlow then ns.StopThreatCustomGlow(obj) end
 			end
 			if obj.ThreatIndicator and obj.ThreatIndicator.ForceUpdate then
 				obj.ThreatIndicator:ForceUpdate()
@@ -2299,6 +1766,64 @@ do
 					petFrame:SetPoint("TOPLEFT", pFrame, "BOTTOMLEFT", 0, -(baseOffset + petGap))
 				end
 			end
+			local ptFrame = pFrame and (pFrame.PartyTarget or _G["oUF_PartyTarget" .. i])
+			if ptFrame then
+				ptFrame:ClearAllPoints()
+				if petFrame and petPos == "right" then
+					ptFrame:SetPoint("LEFT", petFrame, "RIGHT", 6, 0)
+				elseif pFrame.PartyDebuffs and debuffPos == "right" then
+					ptFrame:SetPoint("BOTTOMLEFT", pFrame, "BOTTOMRIGHT", petGap, 0)
+				else
+					ptFrame:SetPoint("TOPLEFT", pFrame, "TOPRIGHT", 8, -yCenter)
+				end
+			end
+		end
+	end
+end
+
+do
+	local arenaAnchorRef
+	local arenaCombatFrame
+	local pendingArenaUpdate = false
+
+	function ns.SetArenaAnchor(anchor)
+		arenaAnchorRef = anchor
+	end
+
+	function ns.ApplyArenaSpacing()
+		local spacing = ns.GetArenaSpacing and ns.GetArenaSpacing() or 48
+		if not arenaAnchorRef then return end
+		if InCombatLockdown() then
+			pendingArenaUpdate = true
+			if not arenaCombatFrame then
+				arenaCombatFrame = CreateFrame("Frame")
+				arenaCombatFrame:SetScript("OnEvent", function(f)
+					f:UnregisterAllEvents()
+					if pendingArenaUpdate then
+						pendingArenaUpdate = false
+						ns.ApplyArenaSpacing()
+					end
+				end)
+			end
+			arenaCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+			return
+		end
+		pendingArenaUpdate = false
+		local aW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
+		local aH = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
+		arenaAnchorRef:SetSize(aW, 5 * aH + 4 * spacing)
+		local prevArena
+		for i = 1, 5 do
+			local arena = _G["oUF_Arena" .. i]
+			if arena then
+				arena:ClearAllPoints()
+				if prevArena then
+					arena:SetPoint("TOPRIGHT", prevArena, "BOTTOMRIGHT", 0, -spacing)
+				else
+					arena:SetPoint("TOPRIGHT", arenaAnchorRef, "TOPRIGHT", 0, 0)
+				end
+				prevArena = arena
+			end
 		end
 	end
 end
@@ -2403,10 +1928,16 @@ do
 		ns.firstNameOnly = firstNameOnly
 		shortRaceNames = (opts.shortRaceNames ~= false)
 		ns.shortRaceNames = shortRaceNames
+		ns.showPlayerClass = (opts.showPlayerClass == true)
+		ns.colorPlayerClass = (opts.colorPlayerClass ~= false)
+		ns.friendlyLevelUseDifficulty = (opts.friendlyLevelUseDifficulty == true)
+		local lvlHex = type(opts.friendlyLevelColor) == "string" and opts.friendlyLevelColor:gsub("^#", ""):lower() or ""
+		if not lvlHex:match("^%x%x%x%x%x%x$") then lvlHex = "ffff00" end
+		ns.friendlyLevelColorHex = "|cff" .. lvlHex
 		desaturateOtherDebuffs = opts.desaturateOtherDebuffs
 		enableHealthPrediction = opts.enableHealthPrediction
 		enableThreatHighlight = (opts.enableThreatHighlight ~= false)
-		threatStyle = (opts.threatStyle == "glow" or opts.threatStyle == "tint" or opts.threatStyle == "badge" or opts.threatStyle == "both") and opts.threatStyle or "backdrop"
+		threatStyle = (opts.threatStyle == "glow" or opts.threatStyle == "tint" or opts.threatStyle == "badge" or opts.threatStyle == "both" or opts.threatStyle == "pixel" or opts.threatStyle == "autocast") and opts.threatStyle or "backdrop"
 		showTargetThreat = (opts.showTargetThreat == true)
 		targetThreatRawPct = (opts.targetThreatRawPct == true)
 		hideSelfInfo = opts.hideSelfInfo
@@ -2499,8 +2030,8 @@ do
 			end
 		end
 
-		if UpdateAllClickCastFrames then
-			UpdateAllClickCastFrames()
+		if ns.UpdateClickCastFrames then
+			ns.UpdateClickCastFrames()
 		end
 		if ns.UpdateBlizzardRaidFramesVisibility then
 			ns.UpdateBlizzardRaidFramesVisibility()
@@ -2511,6 +2042,8 @@ do
 		ApplyPartyDebuffPosition()
 		if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
 		ApplyBossSpacing()
+		if ns.ApplyArenaSpacing then ns.ApplyArenaSpacing() end
+		if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
 		ApplyFaderSettings()
 		ApplyRangeAlpha()
 		ApplySmoothBars()
@@ -2519,6 +2052,11 @@ do
 		FONT = ns.GetFontPath and ns.GetFontPath() or FONT
 		if ns.ApplyMedia then
 			ns.ApplyMedia()
+		end
+		if oUF and oUF.objects then
+			for _, obj in ipairs(oUF.objects) do
+				if obj.UpdateTags then obj:UpdateTags() end
+			end
 		end
 	end
 end
@@ -2628,6 +2166,60 @@ local function CreatePositionAnchor(key, w, h, defaultPoint)
 	return anchor
 end
 
+ns.ApplyProfilePositions = function()
+	if InCombatLockdown() then return end
+	local posDB = ns.GetPositionsDB()
+	for key, mover in pairs(movers) do
+		local saved = posDB[key]
+		mover.anchor:ClearAllPoints()
+		if saved and saved.point then
+			mover.anchor:SetPoint(saved.point, UIParent, saved.relativePoint or saved.point, saved.x, saved.y)
+		else
+			mover.anchor:SetPoint(unpack(mover.defaultPoint))
+		end
+	end
+end
+
+local function ApplyTestCastbars()
+	local castFrames = {
+		"oUF_player", "oUF_target", "oUF_Focus", "oUF_Pet",
+		"oUF_Party1", "oUF_Party2", "oUF_Party3", "oUF_Party4",
+		"oUF_Boss1", "oUF_Boss2", "oUF_Boss3", "oUF_Boss4", "oUF_Boss5",
+		"oUF_Arena1", "oUF_Arena2", "oUF_Arena3", "oUF_Arena4", "oUF_Arena5",
+	}
+	for _, fname in ipairs(castFrames) do
+		local frame = _G[fname]
+		local cb = frame and frame.Castbar
+		if cb then
+			if testModeActive and frame:IsShown() then
+				if not cb:IsShown() or cb._brunTestPreview then
+					cb:SetMinMaxValues(0, 2.2)
+					cb:SetValue(1.45)
+					local tex = cb:GetStatusBarTexture()
+					if tex and tex.SetVertexColor then
+						tex:SetVertexColor(1.0, 0.7, 0.0, 1)
+					else
+						cb:SetStatusBarColor(1.0, 0.7, 0.0)
+					end
+					if cb.Text then cb.Text:SetText("Sample Cast") end
+					if cb.Time then
+						if cb.Time.binding then cb.Time.binding:SetEnabled(false) end
+						cb.Time:SetText("0.8 / 2.2")
+					end
+					if cb.Icon then cb.Icon:SetTexture(136243) end
+					cb._brunTestPreview = true
+					cb:Show()
+				end
+			elseif cb._brunTestPreview then
+				cb._brunTestPreview = nil
+				if cb.Text then cb.Text:SetText("") end
+				if cb.Time then cb.Time:SetText("") end
+				cb:Hide()
+			end
+		end
+	end
+end
+
 local function ToggleTestFrames(forceOff)
 	if InCombatLockdown() then return end
 
@@ -2638,49 +2230,64 @@ local function ToggleTestFrames(forceOff)
 		testModeActive = not testModeActive
 	end
 
+	local opts = ns.GetOptionsDB()
+	local useRaidInParty = (showRaidFrames and opts.raidInParty == true)
 	local partyGroup = _G.oUF_BrunPartyGroup
 	if partyGroup then
 		if testModeActive then
 			UnregisterStateDriver(partyGroup, "visibility")
 			partyGroup:Show()
+		elseif useRaidInParty then
+			UnregisterStateDriver(partyGroup, "visibility")
+			partyGroup:Hide()
 		else
 			RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[group:raid] hide; [group:party] show; hide" or "[group:party] show; hide")
 		end
 	end
 
+	local function ToggleTestUnit(frame, realUnit)
+		if not frame then return end
+		if testModeActive then
+			if not UnitExists(realUnit) or realUnit:match("^party") or realUnit:match("^boss") or realUnit:match("^arena") then
+				frame._brunTestActive = true
+				UnregisterUnitWatch(frame)
+				frame:SetAttribute("unit", "player")
+				frame.__unit = "player"
+				frame:Show()
+				if frame.UpdateAllElements then frame:UpdateAllElements("ForceUpdate") end
+			end
+		elseif frame._brunTestActive then
+			frame._brunTestActive = nil
+			frame:SetAttribute("unit", realUnit)
+			frame.__unit = realUnit
+			RegisterUnitWatch(frame)
+			if frame.UpdateAllElements then frame:UpdateAllElements("ForceUpdate") end
+		end
+	end
+
+	for _, info in ipairs({
+		{ "oUF_target", "target" },
+		{ "oUF_TargetTarget", "targettarget" },
+		{ "oUF_ToToT", "targettargettarget" },
+		{ "oUF_Focus", "focus" },
+		{ "oUF_FocusTarget", "focustarget" },
+		{ "oUF_Pet", "pet" },
+	}) do
+		ToggleTestUnit(_G[info[1]], info[2])
+	end
+
 	for i = 1, 4 do
-		local pf = _G["oUF_Party" .. i]
-		if pf then
-			if testModeActive then
-				UnregisterUnitWatch(pf)
-				pf:SetAttribute("unit", "player")
-				pf.__unit = "player"
-				pf:Show()
-				if pf.UpdateAllElements then pf:UpdateAllElements("ForceUpdate") end
-			else
-				local unit = "party" .. i
-				pf:SetAttribute("unit", unit)
-				pf.__unit = unit
-				RegisterUnitWatch(pf)
-				if pf.UpdateAllElements then pf:UpdateAllElements("ForceUpdate") end
-			end
-		end
-		local ppf = _G["oUF_PartyPet" .. i]
-		if ppf then
-			if testModeActive then
-				UnregisterUnitWatch(ppf)
-				ppf:SetAttribute("unit", "player")
-				ppf.__unit = "player"
-				ppf:Show()
-				if ppf.UpdateAllElements then ppf:UpdateAllElements("ForceUpdate") end
-			else
-				local petUnit = "partypet" .. i
-				ppf:SetAttribute("unit", petUnit)
-				ppf.__unit = petUnit
-				RegisterUnitWatch(ppf)
-				if ppf.UpdateAllElements then ppf:UpdateAllElements("ForceUpdate") end
-			end
-		end
+		ToggleTestUnit(_G["oUF_Party" .. i], "party" .. i)
+		ToggleTestUnit(_G["oUF_PartyPet" .. i], "partypet" .. i)
+		ToggleTestUnit(_G["oUF_PartyTarget" .. i], "partytarget" .. i)
+	end
+
+	for i = 1, (MAX_BOSS_FRAMES or 5) do
+		ToggleTestUnit(_G["oUF_Boss" .. i], "boss" .. i)
+	end
+
+	for i = 1, 5 do
+		ToggleTestUnit(_G["oUF_Arena" .. i], "arena" .. i)
 	end
 
 	if ns.ToggleRaidTestFrames then
@@ -2689,6 +2296,7 @@ local function ToggleTestFrames(forceOff)
 
 	ApplyThreatSettings()
 	ApplyTestDebuffs()
+	ApplyTestCastbars()
 
 	if ns.UpdateTestBtnState then
 		ns.UpdateTestBtnState()
@@ -3470,7 +3078,7 @@ local UnitSpecific = {
 	end,
 
 	party = function(self)
-		RegisterClickCastFrame(self)
+		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self) end
 		local hp = self.Health
 		local debuffPos = ns.GetPartyDebuffPosition and ns.GetPartyDebuffPosition() or "right"
 		local showPartyCast = (ns.GetOptionsDB().partyCastBar == true)
@@ -3523,7 +3131,7 @@ local UnitSpecific = {
 	end,
 
 	partypet = function(self)
-		RegisterClickCastFrame(self)
+		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self) end
 	end,
 
 	focus = function(self)
@@ -3541,11 +3149,28 @@ local UnitSpecific = {
 	end,
 
 	boss = function(self)
+		local opts = ns.GetOptionsDB()
 		local bW = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
+		local showBossCast = (opts.bossCastBar ~= false)
+		if showBossCast then
+			CreateCastbar(self, self.Power, -2, false)
+		end
+		if opts.bossShowBuffs ~= false then
+			local buffs = CreateAuraWidget(self, "HELPFUL", bW, partyBuffSize, partyBuffSpacing, "LEFT", "UP")
+			buffs:SetPoint("BOTTOMRIGHT", self.Health, "TOPRIGHT", 0, 4)
+		end
+		if opts.bossShowDebuffs ~= false then
+			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", bW, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
+			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, showBossCast and -18 or -4)
+		end
+	end,
+
+	arena = function(self)
+		local aW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
 		CreateCastbar(self, self.Power, -2, false)
-		local buffs = CreateAuraWidget(self, "HELPFUL", bW, partyBuffSize, partyBuffSpacing, "LEFT", "UP")
+		local buffs = CreateAuraWidget(self, "HELPFUL", aW, partyBuffSize, partyBuffSpacing, "LEFT", "UP")
 		buffs:SetPoint("BOTTOMRIGHT", self.Health, "TOPRIGHT", 0, 4)
-		local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", bW, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
+		local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", aW, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
 		debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -18)
 	end,
 }
@@ -3585,6 +3210,10 @@ local function Shared(self, unit, isSingle)
 	elseif unit == "boss" then
 		frameWidth = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
 		frameHeight = ns.GetSize and ns.GetSize("bossHeight") or partyHeight
+		hpHeight = frameHeight * 0.6
+	elseif unit == "arena" then
+		frameWidth = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
+		frameHeight = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
 		hpHeight = frameHeight * 0.6
 	end
 
@@ -3689,7 +3318,7 @@ local function Shared(self, unit, isSingle)
 				if ns.TrackFontString then ns.TrackFontString(info, fontSize) end
 				info:SetTextColor(1, 1, 1)
 				self.Info = info
-				self:Tag(info, "L[difficulty][level]|cffffffff[shortclassification] [smarterrace]|r")
+				self:Tag(info, "L[difficulty][level]|cffffffff[shortclassification] [smarterrace]|r[brunclass]")
 			end
 		end
 	end
@@ -3806,13 +3435,8 @@ ns.CreateHealthPrediction = CreateHealthPrediction
 ns.CreateAuraWidget = CreateAuraWidget
 ns.RenderTestDebuffIcons = RenderTestDebuffIcons
 ns.ApplyTestDebuffs = ApplyTestDebuffs
+ns.CreatePrivateAuras = CreatePrivateAuras
 ns.CreatePositionAnchor = CreatePositionAnchor
-ns.RegisterClickCastFrame = RegisterClickCastFrame
-ns.GetClickCastBindings = GetClickCastBindingsList
-ns.ResetClassClickCastBindings = ResetClassClickCastBindings
-ns.UpdateClickCastFrames = UpdateAllClickCastFrames
-ns.GetPlayerSpellbookSpells = GetPlayerSpellbookSpells
-ns.GetClickCastSummary = GetClickCastSummary
 ns.ApplySavedOptions = ApplySavedOptions
 ns.ApplyPartySpacing = ApplyPartySpacing
 ns.ApplyPartyDebuffPosition = ApplyPartyDebuffPosition
@@ -3851,12 +3475,8 @@ end
 ns.ResetDefaults = function()
 	table.wipe(ns.GetOptionsDB())
 	table.wipe(ns.GetPositionsDB())
-	if type(oUF_BrunDB) == "table" and type(oUF_BrunDB.ClassColors) == "table" then
-		table.wipe(oUF_BrunDB.ClassColors)
-	end
-	if type(oUF_BrunDB) == "table" and type(oUF_BrunDB.ClickCast) == "table" then
-		table.wipe(oUF_BrunDB.ClickCast)
-	end
+	if ns.GetClassColorsDB then table.wipe(ns.GetClassColorsDB()) end
+	if ns.GetClickCastDB then table.wipe(ns.GetClickCastDB()) end
 	local freshOpts = ns.GetOptionsDB()
 	for _, mover in pairs(movers) do
 		mover.anchor:ClearAllPoints()
@@ -3933,6 +3553,25 @@ local function SpawnFrames(self)
 		end
 	end
 
+	if ns.GetOptionsDB().showArenaFrames == true then
+		local arenaSpacing = ns.GetArenaSpacing and ns.GetArenaSpacing() or 48
+		local arenaW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
+		local arenaH = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
+		local arenaGroupHeight = 5 * arenaH + 4 * arenaSpacing
+		local arenaAnchor = CreatePositionAnchor("Arena", arenaW, arenaGroupHeight, oUF_Brun.Arena)
+		ns.SetArenaAnchor(arenaAnchor)
+		local prevArena
+		for i = 1, 5 do
+			local arena = self:Spawn("arena" .. i, "oUF_Arena" .. i)
+			if prevArena then
+				arena:SetPoint("TOPRIGHT", prevArena, "BOTTOMRIGHT", 0, -arenaSpacing)
+			else
+				arena:SetPoint("TOPRIGHT", arenaAnchor, "TOPRIGHT", 0, 0)
+			end
+			prevArena = arena
+		end
+	end
+
 	if not oUFRuneBar and playerClass == "DEATHKNIGHT" and RuneFrame then
 		if RuneFrame:GetParent() == PlayerFrame then
 			RuneFrame:SetParent(UIParent)
@@ -3955,6 +3594,7 @@ local function SpawnFrames(self)
 	partyGroup:SetSize(partyWidth, partyGroupHeight)
 
 	local showPartyPets = (ns.GetOptionsDB().showPartyPets ~= false)
+	local showPartyTargets = (ns.GetOptionsDB().showPartyTargets == true)
 	local prevParty
 	for i = 1, 4 do
 		local partyFrame = self:Spawn("party" .. i, "oUF_Party" .. i)
@@ -3993,14 +3633,35 @@ local function SpawnFrames(self)
 				end
 			end, true)
 		end
+
+		if showPartyTargets then
+			local ptFrame = self:Spawn("partytarget" .. i, "oUF_PartyTarget" .. i)
+			ptFrame:SetParent(partyGroup)
+			partyFrame.PartyTarget = ptFrame
+			ptFrame:RegisterEvent("UNIT_TARGET", function(frame)
+				if frame.__unit and UnitExists(frame.__unit) then
+					frame:UpdateAllElements("UNIT_TARGET")
+				end
+			end)
+			ptFrame:RegisterEvent("GROUP_ROSTER_UPDATE", function(frame)
+				if frame.__unit and UnitExists(frame.__unit) then
+					frame:UpdateAllElements("GROUP_ROSTER_UPDATE")
+				end
+			end, true)
+		end
 	end
 
-	if showPartyPets and ns.ApplyPartyPetPosition then
+	if (showPartyPets or showPartyTargets) and ns.ApplyPartyPetPosition then
 		ns.ApplyPartyPetPosition()
 	end
 	ApplyPartyDebuffPosition()
 
-	RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[group:raid] hide; [group:party] show; hide" or "[group:party] show; hide")
+	if showRaidFrames and ns.GetOptionsDB().raidInParty == true then
+		UnregisterStateDriver(partyGroup, "visibility")
+		partyGroup:Hide()
+	else
+		RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[group:raid] hide; [group:party] show; hide" or "[group:party] show; hide")
+	end
 
 	if ns.SpawnRaidFrames then
 		ns.SpawnRaidFrames(self)

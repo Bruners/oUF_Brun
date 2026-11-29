@@ -241,6 +241,33 @@ RegisterTag("smarterrace", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE", function(u)
 	return race
 end)
 
+RegisterTag("brunclass", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION", function(u)
+	if not ns.showPlayerClass or not u or not UnitExists(u) then return "" end
+	if not (UnitIsPlayer(u) or (UnitInPartyIsAI and UnitInPartyIsAI(u))) then return "" end
+
+	local className, classToken = UnitClass(u)
+	if not className or issecretvalue(className) or className == "" then return "" end
+
+	if ns.colorPlayerClass == false then
+		return " |cffffffff" .. className .. "|r"
+	end
+
+	local r, g, b = 1, 1, 1
+	if classToken and not issecretvalue(classToken) then
+		local colorObj = oUF.colors and oUF.colors.class and oUF.colors.class[classToken]
+		if colorObj then
+			if colorObj.GetRGB then
+				r, g, b = colorObj:GetRGB()
+			elseif colorObj[1] then
+				r, g, b = colorObj[1], colorObj[2], colorObj[3]
+			end
+		elseif ns.GetDefaultClassColor then
+			r, g, b = ns.GetDefaultClassColor(classToken)
+		end
+	end
+	return string.format(" |cff%02x%02x%02x%s|r", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), className)
+end)
+
 local function GetGreenRange()
 	if C_QuestLog and C_QuestLog.GetTrivialRange then
 		return C_QuestLog.GetTrivialRange()
@@ -258,6 +285,14 @@ oUF.Tags.SharedEvents.PARTY_MEMBER_ENABLE = true
 oUF.Tags.SharedEvents.PARTY_MEMBER_DISABLE = true
 
 RegisterTag("difficulty", "UNIT_FACTION UNIT_LEVEL PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED", function(u)
+	if not ns.friendlyLevelUseDifficulty and u then
+		local isFriend = UnitIsFriend("player", u)
+		local canAttack = UnitCanAttack("player", u)
+		if not issecretvalue(isFriend) and isFriend and not issecretvalue(canAttack) and not canAttack then
+			return ns.friendlyLevelColorHex or "|cffffff00"
+		end
+	end
+
 	if GetContentDifficultyCreatureForPlayer and GetDifficultyColor then
 		local diff = GetContentDifficultyCreatureForPlayer(u)
 		if diff and not issecretvalue(diff) then

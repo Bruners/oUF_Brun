@@ -7,6 +7,13 @@ local addonName, ns = ...
 local oUF = ns.oUF or _G.oUF
 assert(oUF, "oUF_Brun requires oUF to be loaded.")
 
+local LSM = assert(LibStub and LibStub("LibSharedMedia-3.0"), "oUF_Brun requires LibSharedMedia-3.0.")
+local LDB = assert(LibStub("LibDataBroker-1.1"), "oUF_Brun requires LibDataBroker-1.1.")
+local LDBIcon = assert(LibStub("LibDBIcon-1.0"), "oUF_Brun requires LibDBIcon-1.0.")
+local LCG = assert(LibStub("LibCustomGlow-1.0"), "oUF_Brun requires LibCustomGlow-1.0.")
+local LibSerialize = assert(LibStub("LibSerialize"), "oUF_Brun requires LibSerialize.")
+local LibDeflate = assert(LibStub("LibDeflate"), "oUF_Brun requires LibDeflate.")
+
 --===================================================--
 -- Default Options & SavedVariables Accessors
 --===================================================--
@@ -16,6 +23,8 @@ local DEFAULT_OPTIONS = {
 	fadeOutAlpha = 0.35,
 	firstNameOnly = false,
 	shortRaceNames = true,
+	showPlayerClass = false,
+	colorPlayerClass = true,
 	desaturateOtherDebuffs = true,
 	enableHealthPrediction = true,
 	enableThreatHighlight = true,
@@ -29,14 +38,25 @@ local DEFAULT_OPTIONS = {
 	showPartyPets = true,
 	partyPetPosition = "below",
 	partyPetSpacing = 4,
+	showPartyTargets = false,
 	rangeAlpha = 0.45,
 	showRaidFrames = true,
+	raidInParty = false,
+	raidShowPrivateAuras = true,
+	raidShowHoTs = false,
+	raidSortByRole = false,
+	raidGroupsPerRow = 5,
+	raidMaxGroups = 8,
+	raidSpacingX = 5,
+	raidSpacingY = 3,
 	enableClickCast = false,
 	showPortraits = false,
 	showPartyPortraits = false,
 	use2DPortraits = false,
 	showBossFrames = true,
 	bossSpacing = 48,
+	showArenaFrames = false,
+	arenaSpacing = 48,
 	showTargetTarget = true,
 	showTargetTargetTarget = true,
 	enableTotemBar = true,
@@ -58,6 +78,9 @@ local DEFAULT_OPTIONS = {
 	partyShowDebuffs = true,
 	petShowAura = true,
 	petShowDebuffs = false,
+	bossShowBuffs = true,
+	bossShowDebuffs = true,
+	bossCastBar = true,
 	auraSizeOffset = 0,
 	highlightExpiringAuras = true,
 	highlightDispellableDebuffs = true,
@@ -82,6 +105,8 @@ local DEFAULT_OPTIONS = {
 	petHeight = 15,
 	bossWidth = 206,
 	bossHeight = 35,
+	arenaWidth = 206,
+	arenaHeight = 35,
 	swingWidth = 180,
 	swingHeight = 10,
 	playerAuraSize = 23,
@@ -90,6 +115,8 @@ local DEFAULT_OPTIONS = {
 	partyAuraSize = 19,
 	healthColorMode = "class",
 	healthColorPlayerOnly = false,
+	friendlyLevelColor = "ffff00",
+	friendlyLevelUseDifficulty = false,
 	statusBarTexture = "oUF_Brun",
 	fontName = "oUF_Brun",
 	fontOutline = "OUTLINE",
@@ -102,28 +129,275 @@ local DEFAULT_OPTIONS = {
 
 ns.DEFAULT_OPTIONS = DEFAULT_OPTIONS
 
-function ns.GetPositionsDB()
+local function DeepCopyTable(src, seen)
+	if type(src) ~= "table" then return src end
+	seen = seen or {}
+	if seen[src] then return seen[src] end
+	local dst = {}
+	seen[src] = dst
+	for k, v in pairs(src) do
+		dst[DeepCopyTable(k, seen)] = DeepCopyTable(v, seen)
+	end
+	return dst
+end
+
+function ns.GetCharacterKey()
+	local name = UnitName and UnitName("player") or "Player"
+	local realm = GetRealmName and GetRealmName() or "Realm"
+	return tostring(name) .. "-" .. tostring(realm)
+end
+
+local function EnsureProfileDB()
 	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
-	if type(oUF_BrunDB.Positions) ~= "table" then oUF_BrunDB.Positions = {} end
-	return oUF_BrunDB.Positions
+	if type(oUF_BrunDB.Profiles) ~= "table" then
+		oUF_BrunDB.Profiles = {
+			Default = {
+				Options = (type(oUF_BrunDB.Options) == "table") and oUF_BrunDB.Options or {},
+				Positions = (type(oUF_BrunDB.Positions) == "table") and oUF_BrunDB.Positions or {},
+				ClassColors = (type(oUF_BrunDB.ClassColors) == "table") and oUF_BrunDB.ClassColors or {},
+				ClickCast = (type(oUF_BrunDB.ClickCast) == "table") and oUF_BrunDB.ClickCast or {},
+			},
+		}
+		oUF_BrunDB.Options = nil
+		oUF_BrunDB.Positions = nil
+		oUF_BrunDB.ClassColors = nil
+		oUF_BrunDB.ClickCast = nil
+	end
+	if type(oUF_BrunDB.Profiles.Default) ~= "table" then
+		oUF_BrunDB.Profiles.Default = {}
+	end
+	if type(oUF_BrunDB.ProfileKeys) ~= "table" then
+		oUF_BrunDB.ProfileKeys = {}
+	end
+	local charKey = ns.GetCharacterKey()
+	local activeName = oUF_BrunDB.ProfileKeys[charKey]
+	if type(activeName) ~= "string" or activeName == "" or type(oUF_BrunDB.Profiles[activeName]) ~= "table" then
+		activeName = "Default"
+		oUF_BrunDB.ProfileKeys[charKey] = activeName
+	end
+	local profile = oUF_BrunDB.Profiles[activeName]
+	if type(profile.Options) ~= "table" then profile.Options = {} end
+	if type(profile.Positions) ~= "table" then profile.Positions = {} end
+	if type(profile.ClassColors) ~= "table" then profile.ClassColors = {} end
+	if type(profile.ClickCast) ~= "table" then profile.ClickCast = {} end
+	return profile, activeName
+end
+
+function ns.GetActiveProfileName()
+	local _, activeName = EnsureProfileDB()
+	return activeName
+end
+
+function ns.GetProfileList()
+	EnsureProfileDB()
+	local names = {}
+	for k in pairs(oUF_BrunDB.Profiles) do
+		table.insert(names, k)
+	end
+	table.sort(names, function(a, b)
+		if a == "Default" then return true end
+		if b == "Default" then return false end
+		return a < b
+	end)
+	return names
+end
+
+function ns.SwitchProfile(name)
+	EnsureProfileDB()
+	if type(name) ~= "string" or type(oUF_BrunDB.Profiles[name]) ~= "table" then
+		return false
+	end
+	oUF_BrunDB.ProfileKeys[ns.GetCharacterKey()] = name
+	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
+	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
+	return true
+end
+
+function ns.CreateProfile(name, copyCurrent)
+	local curProfile = EnsureProfileDB()
+	local trimmed = type(name) == "string" and name:match("^%s*(.-)%s*$") or ""
+	if trimmed == "" or type(oUF_BrunDB.Profiles[trimmed]) == "table" then
+		return false
+	end
+	if copyCurrent then
+		oUF_BrunDB.Profiles[trimmed] = DeepCopyTable(curProfile)
+	else
+		oUF_BrunDB.Profiles[trimmed] = { Options = {}, Positions = {}, ClassColors = {}, ClickCast = {} }
+	end
+	return ns.SwitchProfile(trimmed)
+end
+
+function ns.CopyProfile(sourceName)
+	local curProfile, activeName = EnsureProfileDB()
+	if type(sourceName) ~= "string" or sourceName == activeName or type(oUF_BrunDB.Profiles[sourceName]) ~= "table" then
+		return false
+	end
+	local src = oUF_BrunDB.Profiles[sourceName]
+	curProfile.Options = DeepCopyTable(src.Options or {})
+	curProfile.Positions = DeepCopyTable(src.Positions or {})
+	curProfile.ClassColors = DeepCopyTable(src.ClassColors or {})
+	curProfile.ClickCast = DeepCopyTable(src.ClickCast or {})
+	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
+	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
+	return true
+end
+
+function ns.DeleteProfile(name)
+	local _, activeName = EnsureProfileDB()
+	if type(name) ~= "string" or name == "Default" or name == activeName or type(oUF_BrunDB.Profiles[name]) ~= "table" then
+		return false
+	end
+	oUF_BrunDB.Profiles[name] = nil
+	for charKey, mapped in pairs(oUF_BrunDB.ProfileKeys) do
+		if mapped == name then
+			oUF_BrunDB.ProfileKeys[charKey] = "Default"
+		end
+	end
+	return true
+end
+
+function ns.ExportProfileString()
+	local profile = EnsureProfileDB()
+	local diffOpts = {}
+	for k, v in pairs(profile.Options or {}) do
+		if DEFAULT_OPTIONS[k] ~= nil and v ~= DEFAULT_OPTIONS[k] then
+			diffOpts[k] = v
+		end
+	end
+	local cleanPos = {}
+	for k, p in pairs(profile.Positions or {}) do
+		if type(p) == "table" and p.point then
+			cleanPos[k] = {
+				point = p.point,
+				relativePoint = p.relativePoint or p.point,
+				x = tonumber(p.x) or 0,
+				y = tonumber(p.y) or 0,
+			}
+		end
+	end
+	local cleanColors = {}
+	for k, c in pairs(profile.ClassColors or {}) do
+		if type(c) == "table" then
+			cleanColors[k] = { r = c.r or c[1] or 0.5, g = c.g or c[2] or 0.5, b = c.b or c[3] or 0.5 }
+		end
+	end
+	local payload = {
+		v = 2,
+		o = diffOpts,
+		p = cleanPos,
+		c = cleanColors,
+		k = DeepCopyTable(profile.ClickCast or {}),
+	}
+	local ok, ser = pcall(LibSerialize.Serialize, LibSerialize, payload)
+	if not ok or type(ser) ~= "string" then
+		return ""
+	end
+	local comp = LibDeflate:CompressDeflate(ser)
+	local encoded = comp and LibDeflate:EncodeForPrint(comp)
+	return encoded and ("OUFBRUN2:" .. encoded) or ""
+end
+
+function ns.ImportProfileString(str)
+	if type(str) ~= "string" then
+		return false, "Invalid profile string."
+	end
+	local trimmed = str:gsub("^%s+", ""):gsub("%s+$", "")
+	if trimmed:sub(1, 9) ~= "OUFBRUN2:" then
+		return false, "Unrecognized format (must start with OUFBRUN2:)."
+	end
+	local decoded = LibDeflate:DecodeForPrint(trimmed:sub(10))
+	if not decoded then
+		return false, "Invalid OUFBRUN2 encoding."
+	end
+	local decompressed = LibDeflate:DecompressDeflate(decoded)
+	if not decompressed then
+		return false, "Failed to decompress OUFBRUN2 string."
+	end
+	local ok, deserOk, data = pcall(LibSerialize.Deserialize, LibSerialize, decompressed)
+	if not ok or not deserOk or type(data) ~= "table" or data.v ~= 2 then
+		return false, "Corrupted or unsupported OUFBRUN2 payload."
+	end
+	local newOpts, newPos, newColors, newClick = {}, {}, {}, {}
+	local optCount, posCount = 0, 0
+	if type(data.o) == "table" then
+		for k, v in pairs(data.o) do
+			if type(k) == "string" and DEFAULT_OPTIONS[k] ~= nil and type(v) == type(DEFAULT_OPTIONS[k]) then
+				newOpts[k] = v
+				optCount = optCount + 1
+			end
+		end
+	end
+	if type(data.p) == "table" then
+		for k, p in pairs(data.p) do
+			if type(k) == "string" and type(p) == "table" and type(p.point) == "string" and type(p.x) == "number" and type(p.y) == "number" then
+				newPos[k] = {
+					point = p.point,
+					relativePoint = (type(p.relativePoint) == "string" and p.relativePoint) or p.point,
+					x = p.x,
+					y = p.y,
+				}
+				posCount = posCount + 1
+			end
+		end
+	end
+	if type(data.c) == "table" then
+		for k, c in pairs(data.c) do
+			if type(k) == "string" and type(c) == "table" then
+				local r = tonumber(c.r or c[1])
+				local g = tonumber(c.g or c[2])
+				local b = tonumber(c.b or c[3])
+				if r and g and b then
+					newColors[k] = { r = math.max(0, math.min(1, r)), g = math.max(0, math.min(1, g)), b = math.max(0, math.min(1, b)) }
+				end
+			end
+		end
+	end
+	if type(data.k) == "table" then
+		for cls, list in pairs(data.k) do
+			if type(cls) == "string" and type(list) == "table" then
+				newClick[cls] = {}
+				for _, entry in ipairs(list) do
+					if type(entry) == "table" then
+						table.insert(newClick[cls], {
+							enabled = (entry.enabled ~= false),
+							mod = type(entry.mod) == "string" and entry.mod or "",
+							button = type(entry.button) == "string" and entry.button or "1",
+							action = type(entry.action) == "string" and entry.action or "spell",
+							spell = type(entry.spell) == "string" and entry.spell or "",
+						})
+					end
+				end
+			end
+		end
+	end
+	local profile = EnsureProfileDB()
+	profile.Options = newOpts
+	profile.Positions = newPos
+	profile.ClassColors = newColors
+	profile.ClickCast = newClick
+	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
+	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
+	return true, string.format("Imported OUFBRUN2 (%d custom options, %d positions). Reload UI if structural frames changed.", optCount, posCount)
+end
+
+function ns.GetPositionsDB()
+	local profile = EnsureProfileDB()
+	return profile.Positions
 end
 
 function ns.GetClassColorsDB()
-	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
-	if type(oUF_BrunDB.ClassColors) ~= "table" then oUF_BrunDB.ClassColors = {} end
-	return oUF_BrunDB.ClassColors
+	local profile = EnsureProfileDB()
+	return profile.ClassColors
 end
 
 function ns.GetClickCastDB()
-	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
-	if type(oUF_BrunDB.ClickCast) ~= "table" then oUF_BrunDB.ClickCast = {} end
-	return oUF_BrunDB.ClickCast
+	local profile = EnsureProfileDB()
+	return profile.ClickCast
 end
 
 function ns.GetOptionsDB()
-	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
-	if type(oUF_BrunDB.Options) ~= "table" then oUF_BrunDB.Options = {} end
-	local opts = oUF_BrunDB.Options
+	local profile = EnsureProfileDB()
+	local opts = profile.Options
 	for k, v in pairs(DEFAULT_OPTIONS) do
 		if opts[k] == nil then
 			opts[k] = v
@@ -139,39 +413,17 @@ end
 local DEFAULT_TEXTURE = "Interface\\Addons\\oUF_Brun\\textures\\Statusbar"
 local DEFAULT_FONT = "Interface\\Addons\\oUF_Brun\\textures\\Font.ttf"
 
-local BUILTIN_STATUSBARS = {
-	["oUF_Brun"] = DEFAULT_TEXTURE,
-	["Flat"] = "Interface\\Buttons\\WHITE8X8",
-	["Blizzard"] = "Interface\\TargetingFrame\\UI-StatusBar",
-	["Blizzard Raid"] = "Interface\\RaidFrame\\Raid-Bar-Hp-Fill",
-	["Blizzard Smooth"] = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar",
-}
-
-local BUILTIN_FONTS = {
-	["oUF_Brun"] = DEFAULT_FONT,
-	["Friz Quadrata"] = "Fonts\\FRIZQT__.TTF",
-	["Arial Narrow"] = "Fonts\\ARIALN.TTF",
-	["Morpheus"] = "Fonts\\MORPHEUS.TTF",
-	["Skurri"] = "Fonts\\SKURRI.TTF",
-}
-
-local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
-if LSM then
-	if LSM.Register then
-		LSM:Register("statusbar", "oUF_Brun", DEFAULT_TEXTURE)
-		LSM:Register("font", "oUF_Brun", DEFAULT_FONT)
+LSM:Register("statusbar", "oUF_Brun", DEFAULT_TEXTURE)
+LSM:Register("font", "oUF_Brun", DEFAULT_FONT)
+LSM:Register("border", "oUF_Brun", "Interface\\Addons\\oUF_Brun\\textures\\border")
+LSM.RegisterCallback(ns, "LibSharedMedia_Registered", function(_, mediatype, key)
+	if mediatype == "statusbar" or mediatype == "font" then
+		local opts = ns.GetOptionsDB()
+		if (mediatype == "statusbar" and key == opts.statusBarTexture) or (mediatype == "font" and key == opts.fontName) then
+			if ns.ApplyMedia then ns.ApplyMedia() end
+		end
 	end
-	if LSM.RegisterCallback then
-		LSM.RegisterCallback(ns, "LibSharedMedia_Registered", function(_, mediatype, key)
-			if mediatype == "statusbar" or mediatype == "font" then
-				local opts = ns.GetOptionsDB()
-				if (mediatype == "statusbar" and key == opts.statusBarTexture) or (mediatype == "font" and key == opts.fontName) then
-					if ns.ApplyMedia then ns.ApplyMedia() end
-				end
-			end
-		end)
-	end
-end
+end)
 
 local trackedStatusBars = setmetatable({}, { __mode = "k" })
 local trackedBarTextures = setmetatable({}, { __mode = "k" })
@@ -179,36 +431,49 @@ local trackedFontStrings = setmetatable({}, { __mode = "k" })
 local trackedHealthBars = setmetatable({}, { __mode = "k" })
 local trackedBackdrops = setmetatable({}, { __mode = "k" })
 
-function ns.IsLSMAvailable()
-	return LSM ~= nil
+function ns.StopThreatCustomGlow(frame)
+	if not frame or not frame._brunCustomGlow then return end
+	if frame._brunCustomGlow == "pixel" then
+		LCG.PixelGlow_Stop(frame, "oUF_BrunThreat")
+	elseif frame._brunCustomGlow == "autocast" then
+		LCG.AutoCastGlow_Stop(frame, "oUF_BrunThreat")
+	end
+	frame._brunCustomGlow = nil
+	frame._brunGlowR = nil
+	frame._brunGlowG = nil
+	frame._brunGlowB = nil
+end
+
+function ns.StartThreatCustomGlow(frame, style, r, g, b)
+	if frame._brunCustomGlow == style and frame._brunGlowR == r and frame._brunGlowG == g and frame._brunGlowB == b then
+		return
+	end
+	if frame._brunCustomGlow then
+		ns.StopThreatCustomGlow(frame)
+	end
+	local isCompact = frame.GetHeight and frame:GetHeight() <= 26
+	local color = { r, g, b, 1 }
+	if style == "pixel" then
+		LCG.PixelGlow_Start(frame, color, isCompact and 6 or 8, 0.25, nil, isCompact and 1 or 2, 0, 0, false, "oUF_BrunThreat")
+	elseif style == "autocast" then
+		LCG.AutoCastGlow_Start(frame, color, isCompact and 4 or 6, 0.125, isCompact and 0.75 or 1.0, 0, 0, "oUF_BrunThreat")
+	else
+		return
+	end
+	frame._brunCustomGlow = style
+	frame._brunGlowR = r
+	frame._brunGlowG = g
+	frame._brunGlowB = b
 end
 
 function ns.GetMediaList(mediaType)
-	if LSM and LSM.List then
-		local list = LSM:List(mediaType)
-		if type(list) == "table" and #list > 0 then
-			return list
-		end
-	end
-	local src = (mediaType == "font") and BUILTIN_FONTS or BUILTIN_STATUSBARS
-	local out = {}
-	for k in pairs(src) do
-		table.insert(out, k)
-	end
-	table.sort(out)
-	return out
+	return LSM:List(mediaType) or {}
 end
 
 function ns.FetchMedia(mediaType, key)
-	if LSM and LSM.Fetch and key then
-		local path = LSM:Fetch(mediaType, key, true)
-		if path and path ~= "" then
-			return path
-		end
-	end
-	local src = (mediaType == "font") and BUILTIN_FONTS or BUILTIN_STATUSBARS
-	if key and src[key] then
-		return src[key]
+	local path = key and LSM:Fetch(mediaType, key, true)
+	if path and path ~= "" then
+		return path
 	end
 	return (mediaType == "font") and DEFAULT_FONT or DEFAULT_TEXTURE
 end
@@ -284,6 +549,36 @@ function ns.GetBossSpacing()
 	return math.max(0, math.min(120, math.floor(spacing + 0.5)))
 end
 
+function ns.GetArenaSpacing()
+	local spacing = tonumber(ns.GetOptionsDB().arenaSpacing)
+	if not spacing then return 48 end
+	return math.max(0, math.min(120, math.floor(spacing + 0.5)))
+end
+
+function ns.GetRaidGroupsPerRow()
+	local n = tonumber(ns.GetOptionsDB().raidGroupsPerRow)
+	if not n then return 5 end
+	return math.max(1, math.min(8, math.floor(n + 0.5)))
+end
+
+function ns.GetRaidMaxGroups()
+	local n = tonumber(ns.GetOptionsDB().raidMaxGroups)
+	if not n then return 8 end
+	return math.max(1, math.min(8, math.floor(n + 0.5)))
+end
+
+function ns.GetRaidSpacingX()
+	local n = tonumber(ns.GetOptionsDB().raidSpacingX)
+	if not n then return 5 end
+	return math.max(0, math.min(20, math.floor(n + 0.5)))
+end
+
+function ns.GetRaidSpacingY()
+	local n = tonumber(ns.GetOptionsDB().raidSpacingY)
+	if not n then return 3 end
+	return math.max(0, math.min(20, math.floor(n + 0.5)))
+end
+
 function ns.GetRangeAlpha()
 	local a = tonumber(ns.GetOptionsDB().rangeAlpha)
 	if not a then return 0.45 end
@@ -298,6 +593,18 @@ end
 
 function ns.GetSmoothBars()
 	return ns.GetOptionsDB().smoothBars ~= false
+end
+
+function ns.GetFriendlyLevelColorRGB()
+	local raw = ns.GetOptionsDB().friendlyLevelColor
+	local hex = type(raw) == "string" and raw:gsub("^#", ""):lower() or ""
+	if not hex:match("^%x%x%x%x%x%x$") then
+		hex = "ffff00"
+	end
+	return tonumber(hex:sub(1, 2), 16) / 255,
+		tonumber(hex:sub(3, 4), 16) / 255,
+		tonumber(hex:sub(5, 6), 16) / 255,
+		hex
 end
 
 local SIZE_LIMITS = {
@@ -319,6 +626,8 @@ local SIZE_LIMITS = {
 	petHeight = { min = 12, max = 40, def = 15 },
 	bossWidth = { min = 120, max = 360, def = 206 },
 	bossHeight = { min = 20, max = 70, def = 35 },
+	arenaWidth = { min = 120, max = 360, def = 206 },
+	arenaHeight = { min = 20, max = 70, def = 35 },
 	swingWidth = { min = 80, max = 360, def = 180 },
 	swingHeight = { min = 4, max = 24, def = 10 },
 	playerAuraSize = { min = 12, max = 40, def = 23 },
@@ -436,6 +745,8 @@ local LIVE_OPTIONS = {
 	fadeOutAlpha = true,
 	firstNameOnly = true,
 	shortRaceNames = true,
+	showPlayerClass = true,
+	colorPlayerClass = true,
 	showMinimapIcon = true,
 	enableClickCast = true,
 	enableThreatHighlight = true,
@@ -447,6 +758,8 @@ local LIVE_OPTIONS = {
 	highlightDispellableDebuffs = true,
 	healthColorMode = true,
 	healthColorPlayerOnly = true,
+	friendlyLevelColor = true,
+	friendlyLevelUseDifficulty = true,
 	statusBarTexture = true,
 	fontName = true,
 	fontOutline = true,
@@ -459,25 +772,29 @@ local LIVE_OPTIONS = {
 	partyPetPosition = true,
 	partyPetSpacing = true,
 	bossSpacing = true,
+	arenaSpacing = true,
+	raidGroupsPerRow = true,
+	raidSpacingX = true,
+	raidSpacingY = true,
 	rangeAlpha = true,
 }
 
 local TAB_OPTION_KEYS = {
 	general = {
-		"firstNameOnly", "shortRaceNames", "hideSelfInfo", "enableHealthPrediction",
+		"firstNameOnly", "shortRaceNames", "showPlayerClass", "colorPlayerClass", "hideSelfInfo", "enableHealthPrediction",
 		"enableFader", "fadeOutAlpha", "removeBuffs", "showMinimapIcon",
 	},
 	frames = {
 		"showPortraits", "showPartyPortraits", "use2DPortraits", "showTargetTarget", "showTargetTargetTarget",
-		"showBossFrames", "bossSpacing", "enableClassPower", "useComboDots", "enableSwingBar",
-		"enableTotemBar", "oUFRuneBar",
+		"showBossFrames", "bossSpacing", "showArenaFrames", "arenaSpacing",
+		"enableClassPower", "useComboDots", "enableSwingBar", "enableTotemBar", "oUFRuneBar",
 	},
 	sizing = {
 		"playerWidth", "playerHeight", "targetWidth", "targetHeight",
 		"partyWidth", "partyHeight", "partyPetWidth", "partyPetHeight",
 		"raidWidth", "raidHeight",
 		"focusWidth", "focusHeight", "totWidth", "totHeight",
-		"petWidth", "petHeight", "bossWidth", "bossHeight",
+		"petWidth", "petHeight", "bossWidth", "bossHeight", "arenaWidth", "arenaHeight",
 		"swingWidth", "swingHeight",
 		"playerAuraSize", "targetAuraSize", "focusAuraSize", "partyAuraSize",
 	},
@@ -486,18 +803,24 @@ local TAB_OPTION_KEYS = {
 		"targetShowBuffs", "targetShowDebuffs", "targetCastBar",
 		"focusShowBuffs", "focusShowDebuffs", "focusCastBar",
 		"partyShowBuffs", "partyShowDebuffs", "partyCastBar",
-		"petShowAura", "petShowDebuffs", "petCastBar", "auraSizeOffset",
+		"petShowAura", "petShowDebuffs", "petCastBar",
+		"bossShowBuffs", "bossShowDebuffs", "bossCastBar", "auraSizeOffset",
 		"desaturateOtherDebuffs", "highlightDispellableDebuffs", "highlightExpiringAuras",
 	},
-	group = {
-		"showRaidFrames", "hidePartyInRaid", "hideCompactRaidManager", "showPartyPets",
-		"partyPetPosition", "partyPetSpacing", "partyDebuffPosition", "partySpacing", "rangeAlpha",
+	party = {
+		"hidePartyInRaid", "showPartyPets", "partyPetPosition", "partyPetSpacing",
+		"showPartyTargets", "partyDebuffPosition", "partySpacing", "rangeAlpha",
+	},
+	raid = {
+		"showRaidFrames", "raidInParty", "hideCompactRaidManager", "raidShowPrivateAuras",
+		"raidShowHoTs", "raidSortByRole", "raidGroupsPerRow", "raidMaxGroups",
+		"raidSpacingX", "raidSpacingY",
 	},
 	clickcast = {
 		"enableClickCast",
 	},
 	colors = {
-		"healthColorMode", "healthColorPlayerOnly",
+		"healthColorMode", "healthColorPlayerOnly", "friendlyLevelColor", "friendlyLevelUseDifficulty",
 	},
 	threat = {
 		"enableThreatHighlight", "threatStyle", "showTargetThreat", "targetThreatRawPct",
@@ -505,6 +828,7 @@ local TAB_OPTION_KEYS = {
 	appearance = {
 		"statusBarTexture", "fontName", "fontOutline", "fontSizeOffset", "barAlpha", "borderSize", "smoothBars",
 	},
+	profiles = {},
 }
 
 local configFrame
@@ -580,6 +904,48 @@ if StaticPopupDialogs then
 		hideOnEscape = true,
 		preferredIndex = 3,
 	}
+
+	StaticPopupDialogs["OUF_BRUN_NEW_PROFILE"] = {
+		text = "|cffff8000oUF_Brun|r\n\nEnter a name for the new profile (copies current settings):",
+		button1 = ACCEPT or "Accept",
+		button2 = CANCEL or "Cancel",
+		hasEditBox = true,
+		maxLetters = 40,
+		OnShow = function(self)
+			local eb = GetStaticPopupEditBox(self)
+			if eb then
+				eb:SetText("")
+				eb:SetFocus()
+			end
+		end,
+		OnAccept = function(self)
+			local eb = GetStaticPopupEditBox(self)
+			local text = eb and eb:GetText() or ""
+			if pendingCustomSpellCallback then
+				local cb = pendingCustomSpellCallback
+				pendingCustomSpellCallback = nil
+				cb(text)
+			end
+		end,
+		OnCancel = function()
+			pendingCustomSpellCallback = nil
+		end,
+		EditBoxOnEnterPressed = function(self)
+			local parent = self:GetParent()
+			local eb = GetStaticPopupEditBox(parent)
+			local text = eb and eb:GetText() or ""
+			if pendingCustomSpellCallback then
+				local cb = pendingCustomSpellCallback
+				pendingCustomSpellCallback = nil
+				cb(text)
+			end
+			parent:Hide()
+		end,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+		preferredIndex = 3,
+	}
 end
 
 local function OpenCustomSpellPopup(initialText, onAccept)
@@ -641,7 +1007,7 @@ function ns.ToggleConfigGUI()
 	local SMALL_FONT_SIZE = ns.SMALL_FONT_SIZE or 12
 
 	local f = CreateFrame("Frame", "oUF_BrunConfigFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	f:SetSize(580, 444)
+	f:SetSize(580, 468)
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("DIALOG")
 	f:SetMovable(true)
@@ -796,7 +1162,7 @@ function ns.ToggleConfigGUI()
 	local function OnOptionChanged(key, checked)
 		ns.GetOptionsDB()[key] = checked
 		ns.ApplySavedOptions()
-		if key == "firstNameOnly" or key == "shortRaceNames" then
+		if key == "firstNameOnly" or key == "shortRaceNames" or key == "showPlayerClass" or key == "colorPlayerClass" then
 			for _, obj in ipairs(oUF.objects) do
 				if obj.UpdateTags then obj:UpdateTags() end
 			end
@@ -1564,21 +1930,24 @@ function ns.ToggleConfigGUI()
 		dropdownCloseOverlay:Show()
 	end
 
-	-- Build 9 category pages
+	-- Build 11 category pages
 	local tabs = {
 		{ id = "general", label = "General" },
 		{ id = "frames", label = "Unit Frames" },
 		{ id = "sizing", label = "Sizing" },
 		{ id = "auras", label = "Auras & Casts" },
-		{ id = "group", label = "Party & Raid" },
+		{ id = "party", label = "Party" },
+		{ id = "raid", label = "Raid" },
 		{ id = "clickcast", label = "Click-Cast" },
 		{ id = "colors", label = "Colors" },
 		{ id = "threat", label = "Aggro & Threat" },
 		{ id = "appearance", label = "Appearance" },
+		{ id = "profiles", label = "Profiles" },
 	}
 	local pages = {}
 	local tabButtons = {}
 	local tabLabels = {}
+	local pageRefreshers = {}
 	local activeTabId = "general"
 
 	local function SelectTab(tabId)
@@ -1609,9 +1978,9 @@ function ns.ToggleConfigGUI()
 		pages[tab.id] = page
 
 		local tbtn = CreateFrame("Button", nil, sidebar)
-		tbtn:SetPoint("TOPLEFT", 6, -(10 + (i - 1) * 30))
-		tbtn:SetPoint("TOPRIGHT", -6, -(10 + (i - 1) * 30))
-		tbtn:SetHeight(25)
+		tbtn:SetPoint("TOPLEFT", 6, -(10 + (i - 1) * 26))
+		tbtn:SetPoint("TOPRIGHT", -6, -(10 + (i - 1) * 26))
+		tbtn:SetHeight(22)
 
 		local bg = tbtn:CreateTexture(nil, "BACKGROUND")
 		bg:SetAllPoints()
@@ -1652,13 +2021,14 @@ function ns.ToggleConfigGUI()
 	end
 
 	-- Page 1: General
-	local RefreshGeneralUI
 	do
 		local p = pages.general
-		local card1 = CreateCard(p, "Names & Visuals", 134, 12)
+		local card1 = CreateCard(p, "Names & Visuals", 182, 6)
 		local generalVisuals = {
 			{ key = "firstNameOnly", label = "First Name Only (hide Forever surnames)", tip = "Show only the first name on player unit frames." },
 			{ key = "shortRaceNames", label = "Shorten Long Race & Creature Names", tip = "Shorten compound race names (e.g. Windshaper Skyborne -> Skyborne)." },
+			{ key = "showPlayerClass", label = "Show Player Class on Info Bar", tip = "Display class text beside Race on player unit frames (useful with Blizzard Green health bars)." },
+			{ key = "colorPlayerClass", label = "Class Color for Player Class Text", tip = "Color the class text by class; uncheck to display plain white like Race.", indent = true, dependsOn = "showPlayerClass" },
 			{ key = "hideSelfInfo", label = "Hide Player Name & Level at Max Level", tip = "Keep your player power bar uncluttered at max level." },
 			{ key = "enableHealthPrediction", label = "Incoming Heals & Absorb Shields", tip = "Show incoming heal predictions and absorb overlays on health bars." },
 		}
@@ -1666,7 +2036,7 @@ function ns.ToggleConfigGUI()
 			CreateToggleRow(card1, def, i)
 		end
 
-		local card2 = CreateCard(p, "Behavior & Interface", 168, 158)
+		local card2 = CreateCard(p, "Behavior & Interface", 168, 194)
 		local generalBehavior = {
 			{ key = "enableFader", label = "Fade Player & Pet Out of Combat", tip = "Smoothly fade Player and Pet frames when idle with no target." },
 			{ key = "removeBuffs", label = "Hide Default Blizzard Buff Frame", tip = "Disable Blizzard's top-right buff and weapon enchant frames." },
@@ -1676,7 +2046,7 @@ function ns.ToggleConfigGUI()
 			local row = CreateToggleRow(card2, def, i)
 			if def.key == "enableFader" then
 				row:HookScript("OnClick", function()
-					if RefreshGeneralUI then RefreshGeneralUI() end
+					if pageRefreshers.general then pageRefreshers.general() end
 				end)
 			end
 		end
@@ -1700,7 +2070,7 @@ function ns.ToggleConfigGUI()
 			end,
 		})
 
-		RefreshGeneralUI = function()
+		pageRefreshers.general = function()
 			local opts = ns.GetOptionsDB()
 			fadeSlider:SetValueSilent(math.floor(ns.GetFadeOutAlpha() * 100 + 0.5))
 			fadeSlider:SetEnabledState(opts.enableFader ~= false)
@@ -1708,10 +2078,9 @@ function ns.ToggleConfigGUI()
 	end
 
 	-- Page 2: Unit Frames
-	local RefreshFramesUI
 	do
 		local p = pages.frames
-		local card1 = CreateCard(p, "Frames & Portraits", 178, 8)
+		local card1 = CreateCard(p, "Frames & Portraits", 160, 6)
 		local frameToggles = {
 			{ key = "showPortraits", label = "Portraits (Player & Target)", tip = "Display framed portrait boxes beside Player and Target frames." },
 			{
@@ -1722,9 +2091,9 @@ function ns.ToggleConfigGUI()
 				dependsOn = { "showPortraits", "showPartyPortraits" },
 				dependsLabel = "Show Portraits",
 			},
-			{ key = "showTargetTarget", label = "Show Target of Target (ToT)", tip = "Display your target's current target." },
-			{ key = "showTargetTargetTarget", label = "Show Target of Target's Target (ToToT)", tip = "Display your target's target's target below ToT." },
-			{ key = "showBossFrames", label = "Enable Boss Frames (Boss 1-5)", tip = "Spawn dedicated encounter boss frames on the right." },
+			{ key = "showTargetTarget", label = "Show ToT (Target's Target)", tip = "Display your target's current target." },
+			{ key = "showBossFrames", label = "Boss Frames (Boss 1-5)", tip = "Spawn dedicated encounter boss frames on the right." },
+			{ key = "showArenaFrames", label = "Arena Frames (Arena 1-5)", tip = "Spawn arena enemy frames (arena1-5) on the right." },
 		}
 		for i, def in ipairs(frameToggles) do
 			local row = CreateToggleRow(card1, def, i)
@@ -1732,9 +2101,17 @@ function ns.ToggleConfigGUI()
 				row:ClearAllPoints()
 				row:SetPoint("TOPLEFT", 8, -32)
 				row:SetPoint("TOPRIGHT", -186, -32)
-			elseif def.key == "showBossFrames" then
+			elseif def.key == "showTargetTarget" then
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", 8, -80)
+				row:SetPoint("TOPRIGHT", -212, -80)
+			elseif def.key == "showBossFrames" or def.key == "showArenaFrames" then
+				local rowTop = -(32 + (i - 1) * 24)
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", 8, rowTop)
+				row:SetPoint("TOPRIGHT", -196, rowTop)
 				row:HookScript("OnClick", function()
-					if RefreshFramesUI then RefreshFramesUI() end
+					if pageRefreshers.frames then pageRefreshers.frames() end
 				end)
 			end
 		end
@@ -1748,53 +2125,76 @@ function ns.ToggleConfigGUI()
 		partyPortraitRow:SetPoint("TOPLEFT", 230, -32)
 		partyPortraitRow:SetPoint("TOPRIGHT", -8, -32)
 
-		local bossLbl = card1:CreateFontString(nil, "OVERLAY")
-		bossLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		bossLbl:SetPoint("TOPLEFT", 32, -153)
-		bossLbl:SetTextColor(0.86, 0.86, 0.90)
-		bossLbl:SetText("Boss Frame Spacing")
+		local tototRow = CreateToggleRow(card1, {
+			key = "showTargetTargetTarget",
+			label = "Show ToToT",
+			tip = "Display your target's target's target below ToT.",
+		}, 3)
+		tototRow:ClearAllPoints()
+		tototRow:SetPoint("TOPLEFT", 214, -80)
+		tototRow:SetPoint("TOPRIGHT", -8, -80)
 
-		local bossLive = card1:CreateFontString(nil, "OVERLAY")
-		bossLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		bossLive:SetPoint("TOPRIGHT", -14, -154)
-		bossLive:SetTextColor(0.35, 0.78, 0.45)
-		bossLive:SetText("LIVE")
+		local function CreateInlineSpacingStepper(yTop, optKey, toggleKey, getFn, applyFn)
+			local live = card1:CreateFontString(nil, "OVERLAY")
+			live:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+			live:SetPoint("TOPRIGHT", -14, -(yTop + 4))
+			live:SetTextColor(0.35, 0.78, 0.45)
+			live:SetText("LIVE")
 
-		local bossPlus = CreateActionButton(card1, "+", 24, 20, function()
-			if not ns.GetOptionsDB().showBossFrames then return end
-			ns.GetOptionsDB().bossSpacing = math.min(120, ns.GetBossSpacing() + 4)
-			if ns.ApplyBossSpacing then ns.ApplyBossSpacing() end
-			if RefreshFramesUI then RefreshFramesUI() end
-		end)
-		bossPlus:SetPoint("RIGHT", bossLive, "LEFT", -8, 0)
+			local plus = CreateActionButton(card1, "+", 22, 18, function()
+				if not ns.GetOptionsDB()[toggleKey] then return end
+				ns.GetOptionsDB()[optKey] = math.min(120, getFn() + 4)
+				if applyFn then applyFn() end
+				if pageRefreshers.frames then pageRefreshers.frames() end
+			end)
+			plus:SetPoint("RIGHT", live, "LEFT", -6, 0)
 
-		local bossVal = card1:CreateFontString(nil, "OVERLAY")
-		bossVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		bossVal:SetWidth(52)
-		bossVal:SetPoint("RIGHT", bossPlus, "LEFT", -4, 0)
-		bossVal:SetJustifyH("CENTER")
-		bossVal:SetTextColor(1, 0.84, 0.45)
+			local val = card1:CreateFontString(nil, "OVERLAY")
+			val:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			val:SetWidth(46)
+			val:SetPoint("RIGHT", plus, "LEFT", -3, 0)
+			val:SetJustifyH("CENTER")
+			val:SetTextColor(1, 0.84, 0.45)
 
-		local bossMinus = CreateActionButton(card1, "-", 24, 20, function()
-			if not ns.GetOptionsDB().showBossFrames then return end
-			ns.GetOptionsDB().bossSpacing = math.max(0, ns.GetBossSpacing() - 4)
-			if ns.ApplyBossSpacing then ns.ApplyBossSpacing() end
-			if RefreshFramesUI then RefreshFramesUI() end
-		end)
-		bossMinus:SetPoint("RIGHT", bossVal, "LEFT", -4, 0)
+			local minus = CreateActionButton(card1, "-", 22, 18, function()
+				if not ns.GetOptionsDB()[toggleKey] then return end
+				ns.GetOptionsDB()[optKey] = math.max(0, getFn() - 4)
+				if applyFn then applyFn() end
+				if pageRefreshers.frames then pageRefreshers.frames() end
+			end)
+			minus:SetPoint("RIGHT", val, "LEFT", -3, 0)
 
-		RefreshFramesUI = function()
-			local enabled = (ns.GetOptionsDB().showBossFrames ~= false)
-			bossVal:SetText(ns.GetBossSpacing() .. " px")
-			local a = enabled and 1 or 0.42
-			bossLbl:SetAlpha(a)
-			bossLive:SetAlpha(a)
-			bossVal:SetAlpha(a)
-			bossPlus:SetAlpha(a)
-			bossMinus:SetAlpha(a)
+			local lbl = card1:CreateFontString(nil, "OVERLAY")
+			lbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			lbl:SetPoint("RIGHT", minus, "LEFT", -6, 0)
+			lbl:SetTextColor(0.74, 0.74, 0.80)
+			lbl:SetText("Gap")
+
+			return function()
+				local enabled = (ns.GetOptionsDB()[toggleKey] == true)
+				val:SetText(getFn() .. " px")
+				local a = enabled and 1 or 0.42
+				lbl:SetAlpha(a)
+				live:SetAlpha(a)
+				val:SetAlpha(a)
+				plus:SetAlpha(a)
+				minus:SetAlpha(a)
+			end
 		end
 
-		local card2 = CreateCard(p, "Class & Combat Bars", 156, 192)
+		local refreshBossGap = CreateInlineSpacingStepper(106, "bossSpacing", "showBossFrames", ns.GetBossSpacing, function()
+			if ns.ApplyBossSpacing then ns.ApplyBossSpacing() end
+		end)
+		local refreshArenaGap = CreateInlineSpacingStepper(130, "arenaSpacing", "showArenaFrames", ns.GetArenaSpacing, function()
+			if ns.ApplyArenaSpacing then ns.ApplyArenaSpacing() end
+		end)
+
+		pageRefreshers.frames = function()
+			refreshBossGap()
+			refreshArenaGap()
+		end
+
+		local card2 = CreateCard(p, "Class & Combat Bars", 156, 174)
 		local classBars = {
 			{ key = "enableClassPower", label = "Class Power, Combo Points & Stagger", tip = "Show Combo Points, Holy Power, Chi, Soul Shards, Arcane Charges, Essence, or Stagger." },
 			{
@@ -1815,10 +2215,9 @@ function ns.ToggleConfigGUI()
 	end
 
 	-- Page 3: Sizing
-	local RefreshSizingUI
 	do
 		local p = pages.sizing
-		local card1 = CreateCard(p, "Unit Frame Dimensions (Width x Height)", 250, 8)
+		local card1 = CreateCard(p, "Unit Frame Dimensions (Width x Height)", 270, 6)
 
 		local reloadNote = card1:CreateFontString(nil, "OVERLAY")
 		reloadNote:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -1839,7 +2238,7 @@ function ns.ToggleConfigGUI()
 				reloadNeeded = true
 				UpdateReloadHint()
 				if onAfterChange then onAfterChange(nextVal) end
-				if RefreshSizingUI then RefreshSizingUI() end
+				if pageRefreshers.sizing then pageRefreshers.sizing() end
 			end
 
 			local minus = CreateActionButton(wrap, "-", 20, 18, function()
@@ -1911,6 +2310,7 @@ function ns.ToggleConfigGUI()
 			{ label = "ToT / ToToT", wKey = "totWidth", hKey = "totHeight" },
 			{ label = "Pet", wKey = "petWidth", hKey = "petHeight" },
 			{ label = "Boss", wKey = "bossWidth", hKey = "bossHeight" },
+			{ label = "Arena", wKey = "arenaWidth", hKey = "arenaHeight" },
 			{ label = "Swing Bar", wKey = "swingWidth", hKey = "swingHeight" },
 		}
 		for idx, def in ipairs(sizeRows) do
@@ -1942,7 +2342,7 @@ function ns.ToggleConfigGUI()
 			hWrap:SetPoint("TOPLEFT", card1, "TOPLEFT", 294, -rowY)
 		end
 
-		local card2 = CreateCard(p, "Aura Icon Sizes (px)", 82, 264)
+		local card2 = CreateCard(p, "Aura Icon Sizes (px)", 82, 282)
 		local auraGrid = {
 			{ label = "Player", key = "playerAuraSize", col = 0, row = 0 },
 			{ label = "Target", key = "targetAuraSize", col = 1, row = 0 },
@@ -1969,7 +2369,7 @@ function ns.ToggleConfigGUI()
 			aWrap:SetPoint("TOPRIGHT", card2, "TOPRIGHT", xRight, -yPos)
 		end
 
-		RefreshSizingUI = function()
+		pageRefreshers.sizing = function()
 			for key, fs in pairs(sizeSteppers) do
 				fs:SetText(tostring(ns.GetSize(key)))
 			end
@@ -1977,10 +2377,9 @@ function ns.ToggleConfigGUI()
 	end
 
 	-- Page 4: Auras & Casts
-	local RefreshAurasUI
 	do
 		local p = pages.auras
-		local card1 = CreateCard(p, "Unit Auras & Castbars", 186, 10)
+		local card1 = CreateCard(p, "Unit Auras & Castbars", 214, 6)
 
 		local colBuffsX, colDebuffsX, colCastX = 205, 285, 365
 		local colHeaders = {
@@ -2007,6 +2406,7 @@ function ns.ToggleConfigGUI()
 			{ unit = "Focus", buffs = "focusShowBuffs", debuffs = "focusShowDebuffs", cast = "focusCastBar" },
 			{ unit = "Party", buffs = "partyShowBuffs", debuffs = "partyShowDebuffs", cast = "partyCastBar" },
 			{ unit = "Pet", buffs = "petShowAura", debuffs = "petShowDebuffs", cast = "petCastBar", buffsTip = "Show Pet Buffs" },
+			{ unit = "Boss", buffs = "bossShowBuffs", debuffs = "bossShowDebuffs", cast = "bossCastBar" },
 		}
 		for idx, r in ipairs(matrixRows) do
 			local rowY = 52 + (idx - 1) * 26
@@ -2029,7 +2429,7 @@ function ns.ToggleConfigGUI()
 			CreateMatrixCell(card1, r.cast, "Show " .. r.unit .. " Castbar", colCastX, rowY)
 		end
 
-		local card2 = CreateCard(p, "Aura Filtering & Highlights", 138, 204)
+		local card2 = CreateCard(p, "Aura Filtering & Highlights", 138, 226)
 		local auraExtras = {
 			{ key = "desaturateOtherDebuffs", label = "Prioritize Player Debuffs & Desaturate Others", tip = "Sort your debuffs first on Target/Boss and grey out others' debuffs." },
 			{ key = "highlightDispellableDebuffs", label = "Highlight Dispellable Debuffs (Player Class)", tip = "Border-highlight and prioritize debuffs your class can dispel." },
@@ -2056,7 +2456,7 @@ function ns.ToggleConfigGUI()
 			reloadNeeded = true
 			UpdateReloadHint()
 			if ns.ApplyTestDebuffs then ns.ApplyTestDebuffs() end
-			if RefreshAurasUI then RefreshAurasUI() end
+			if pageRefreshers.auras then pageRefreshers.auras() end
 		end)
 		auraSizePlus:SetPoint("TOPRIGHT", -14, -110)
 
@@ -2072,11 +2472,11 @@ function ns.ToggleConfigGUI()
 			reloadNeeded = true
 			UpdateReloadHint()
 			if ns.ApplyTestDebuffs then ns.ApplyTestDebuffs() end
-			if RefreshAurasUI then RefreshAurasUI() end
+			if pageRefreshers.auras then pageRefreshers.auras() end
 		end)
 		auraSizeMinus:SetPoint("RIGHT", auraSizeVal, "LEFT", -6, 0)
 
-		RefreshAurasUI = function()
+		pageRefreshers.auras = function()
 			local off = ns.GetAuraSizeOffset()
 			if off == 0 then
 				auraSizeVal:SetText("Default (0)")
@@ -2088,35 +2488,31 @@ function ns.ToggleConfigGUI()
 		end
 	end
 
-	-- Page 4: Party & Raid
-	local RefreshGroupUI
+	-- Page 5: Party
 	do
-		local p = pages.group
-		local card1 = CreateCard(p, "Group & Raid Layout", 268, 6)
-		local groupToggles = {
-			{ key = "showRaidFrames", label = "Enable Raid Frames (8-Group Compact Grid)", tip = "Replace Blizzard raid frames with the compact 8-group oUF_Brun grid." },
-			{ key = "hidePartyInRaid", label = "Hide Party Frames when in a Raid", tip = "Hide the 4-member party stack automatically while in a raid group." },
-			{ key = "hideCompactRaidManager", label = "Auto-fade Blizzard Raid Manager Tab", tip = "Fade Blizzard's collapsed raid manager side tab until mouseover." },
-		}
-		for i, def in ipairs(groupToggles) do
-			CreateToggleRow(card1, def, i)
-		end
+		local p = pages.party
+		local card1 = CreateCard(p, "Party Layout & Sub-Frames", 268, 6)
+		CreateToggleRow(card1, {
+			key = "hidePartyInRaid",
+			label = "Hide Party Frames when in a Raid",
+			tip = "Hide the 4-member party stack automatically while in a raid group.",
+		}, 1)
 
 		local petRow = CreateToggleRow(card1, {
 			key = "showPartyPets",
 			label = "Show Party Pets",
 			tip = "Display pet health bars for party members who have an active pet.",
-		}, 4)
+		}, 2)
 		petRow:ClearAllPoints()
-		petRow:SetPoint("TOPLEFT", 8, -104)
-		petRow:SetPoint("TOPRIGHT", -200, -104)
+		petRow:SetPoint("TOPLEFT", 8, -56)
+		petRow:SetPoint("TOPRIGHT", -200, -56)
 		petRow:HookScript("OnClick", function()
-			if RefreshGroupUI then RefreshGroupUI() end
+			if pageRefreshers.party then pageRefreshers.party() end
 		end)
 
 		local petPosLive = card1:CreateFontString(nil, "OVERLAY")
 		petPosLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		petPosLive:SetPoint("TOPRIGHT", -14, -110)
+		petPosLive:SetPoint("TOPRIGHT", -14, -62)
 		petPosLive:SetTextColor(0.35, 0.78, 0.45)
 		petPosLive:SetText("LIVE")
 
@@ -2125,7 +2521,7 @@ function ns.ToggleConfigGUI()
 				ns.GetOptionsDB().partyPetPosition = id
 				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
 				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
-				if RefreshGroupUI then RefreshGroupUI() end
+				if pageRefreshers.party then pageRefreshers.party() end
 			end)
 			b:HookScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2147,21 +2543,27 @@ function ns.ToggleConfigGUI()
 		local petBelowBtn = MakePetPosBtn("below", "Below", 50, "Anchor party pet frames underneath each party frame.")
 		petBelowBtn:SetPoint("RIGHT", petRightBtn, "LEFT", -4, 0)
 
+		CreateToggleRow(card1, {
+			key = "showPartyTargets",
+			label = "Show Party Targets (party1target-4target)",
+			tip = "Display each party member's current target beside their frame.",
+		}, 3)
+
 		local posDiv = card1:CreateTexture(nil, "BORDER")
-		posDiv:SetPoint("TOPLEFT", 12, -129)
-		posDiv:SetPoint("TOPRIGHT", -12, -129)
+		posDiv:SetPoint("TOPLEFT", 12, -106)
+		posDiv:SetPoint("TOPRIGHT", -12, -106)
 		posDiv:SetHeight(1)
 		posDiv:SetColorTexture(1, 1, 1, 0.06)
 
 		local posLbl = card1:CreateFontString(nil, "OVERLAY")
 		posLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		posLbl:SetPoint("TOPLEFT", 14, -137)
+		posLbl:SetPoint("TOPLEFT", 14, -114)
 		posLbl:SetTextColor(0.92, 0.92, 0.95)
 		posLbl:SetText("Party Debuffs Position")
 
 		local posLive = card1:CreateFontString(nil, "OVERLAY")
 		posLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		posLive:SetPoint("TOPRIGHT", -14, -138)
+		posLive:SetPoint("TOPRIGHT", -14, -115)
 		posLive:SetTextColor(0.35, 0.78, 0.45)
 		posLive:SetText("LIVE")
 
@@ -2170,7 +2572,7 @@ function ns.ToggleConfigGUI()
 				ns.GetOptionsDB().partyDebuffPosition = id
 				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
 				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
-				if RefreshGroupUI then RefreshGroupUI() end
+				if pageRefreshers.party then pageRefreshers.party() end
 			end)
 			b:HookScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2191,7 +2593,7 @@ function ns.ToggleConfigGUI()
 
 		local spacingSlider = CreateFlatSlider(card1, {
 			label = "Party Spacing",
-			yOffset = 158,
+			yOffset = 138,
 			xLeft = 14,
 			xRight = -214,
 			minVal = 0,
@@ -2211,7 +2613,7 @@ function ns.ToggleConfigGUI()
 
 		local petSpacingSlider = CreateFlatSlider(card1, {
 			label = "Pet Spacing",
-			yOffset = 158,
+			yOffset = 138,
 			divider = false,
 			xLeft = 214,
 			xRight = -14,
@@ -2232,7 +2634,7 @@ function ns.ToggleConfigGUI()
 
 		local rangeSlider = CreateFlatSlider(card1, {
 			label = "Out-of-Range Opacity (Party & Raid)",
-			yOffset = 214,
+			yOffset = 198,
 			minVal = 20,
 			maxVal = 90,
 			step = 5,
@@ -2268,7 +2670,7 @@ function ns.ToggleConfigGUI()
 		bindNote:SetTextColor(0.62, 0.62, 0.68)
 		bindNote:SetText("Configure buttons, modifiers, spells & Blizzard unit menu in Click-Cast.")
 
-		RefreshGroupUI = function()
+		pageRefreshers.party = function()
 			local opts = ns.GetOptionsDB()
 			local petEnabled = opts.showPartyPets ~= false
 			local petPos = ns.GetPartyPetPosition()
@@ -2304,8 +2706,165 @@ function ns.ToggleConfigGUI()
 		end
 	end
 
-	-- Page 5: Click-Cast
-	local RefreshClickCastUI
+	-- Page 6: Raid
+	do
+		local p = pages.raid
+		local card1 = CreateCard(p, "Raid Frames & Indicators", 158, 6)
+
+		local raidRow = CreateToggleRow(card1, {
+			key = "showRaidFrames",
+			label = "Enable Raid Frames Grid",
+			tip = "Replace Blizzard raid frames with the compact oUF_Brun raid grid.",
+		}, 1)
+		raidRow:ClearAllPoints()
+		raidRow:SetPoint("TOPLEFT", 8, -32)
+		raidRow:SetPoint("TOPRIGHT", -170, -32)
+
+		local raidInPartyRow = CreateToggleRow(card1, {
+			key = "raidInParty",
+			label = "Use Raid in Party",
+			tip = "Show Group 1 of the Raid grid for 5-player parties instead of dedicated Party frames.",
+			dependsOn = "showRaidFrames",
+			dependsLabel = "Enable Raid Frames Grid",
+		}, 1)
+		raidInPartyRow:ClearAllPoints()
+		raidInPartyRow:SetPoint("TOPLEFT", 248, -32)
+		raidInPartyRow:SetPoint("TOPRIGHT", -8, -32)
+
+		CreateToggleRow(card1, {
+			key = "hideCompactRaidManager",
+			label = "Auto-fade Blizzard Raid Manager Tab",
+			tip = "Fade Blizzard's collapsed raid manager side tab until mouseover.",
+		}, 2)
+		CreateToggleRow(card1, {
+			key = "raidShowPrivateAuras",
+			label = "Show Raid Private Auras (Boss Mechanics)",
+			tip = "Anchor Blizzard Private Aura slots inside raid tiles (recommended for raids).",
+		}, 3)
+		CreateToggleRow(card1, {
+			key = "raidShowHoTs",
+			label = "Show Healer HoT / Buff Indicators (Player)",
+			tip = "Show compact player-cast HoTs & shields in the top-right corner of raid frames.",
+		}, 4)
+		CreateToggleRow(card1, {
+			key = "raidSortByRole",
+			label = "Sort Raid Groups by Role (Tank / Healer / DPS)",
+			tip = "Order members within raid groups by assigned role instead of group slot index.",
+		}, 5)
+
+		local card2 = CreateCard(p, "Raid Grid Layout", 190, 172)
+
+		local grpLbl = card2:CreateFontString(nil, "OVERLAY")
+		grpLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		grpLbl:SetPoint("TOPLEFT", 14, -39)
+		grpLbl:SetTextColor(0.92, 0.92, 0.95)
+		grpLbl:SetText("Groups / Row")
+
+		local grpLive = card2:CreateFontString(nil, "OVERLAY")
+		grpLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		grpLive:SetPoint("TOPLEFT", 184, -40)
+		grpLive:SetTextColor(0.35, 0.78, 0.45)
+		grpLive:SetText("LIVE")
+
+		local grpMinus = CreateActionButton(card2, "-", 22, 20, function()
+			ns.GetOptionsDB().raidGroupsPerRow = math.max(1, ns.GetRaidGroupsPerRow() - 1)
+			if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
+			if pageRefreshers.raid then pageRefreshers.raid() end
+		end)
+		grpMinus:SetPoint("TOPLEFT", 104, -34)
+
+		local grpVal = card2:CreateFontString(nil, "OVERLAY")
+		grpVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		grpVal:SetWidth(24)
+		grpVal:SetPoint("LEFT", grpMinus, "RIGHT", 4, 0)
+		grpVal:SetJustifyH("CENTER")
+		grpVal:SetTextColor(1, 0.84, 0.45)
+
+		local grpPlus = CreateActionButton(card2, "+", 22, 20, function()
+			ns.GetOptionsDB().raidGroupsPerRow = math.min(8, ns.GetRaidGroupsPerRow() + 1)
+			if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
+			if pageRefreshers.raid then pageRefreshers.raid() end
+		end)
+		grpPlus:SetPoint("LEFT", grpVal, "RIGHT", 4, 0)
+
+		local maxLbl = card2:CreateFontString(nil, "OVERLAY")
+		maxLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		maxLbl:SetPoint("TOPLEFT", 226, -39)
+		maxLbl:SetTextColor(0.92, 0.92, 0.95)
+		maxLbl:SetText("Max Groups")
+
+		local maxGroupBtns = {}
+		for idx, count in ipairs({ 4, 5, 6, 8 }) do
+			local b = CreateActionButton(card2, tostring(count), 22, 20, function()
+				if ns.GetOptionsDB().raidMaxGroups ~= count then
+					ns.GetOptionsDB().raidMaxGroups = count
+					reloadNeeded = true
+					UpdateReloadHint()
+					if pageRefreshers.raid then pageRefreshers.raid() end
+				end
+			end)
+			b:SetPoint("TOPRIGHT", -(14 + (4 - idx) * 25), -34)
+			b.groupCount = count
+			maxGroupBtns[idx] = b
+		end
+
+		local raidGapXSlider = CreateFlatSlider(card2, {
+			label = "Horizontal Gap",
+			yOffset = 74,
+			xLeft = 14,
+			xRight = -214,
+			minVal = 0,
+			maxVal = 20,
+			step = 1,
+			minText = "0 px",
+			maxText = "20 px",
+			formatVal = function(v) return v .. " px" end,
+			tip = "Horizontal spacing in pixels between raid columns (0-20 px). Applies live out of combat.",
+			onChanged = function(v)
+				ns.GetOptionsDB().raidSpacingX = v
+				if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
+			end,
+		})
+
+		local raidGapYSlider = CreateFlatSlider(card2, {
+			label = "Vertical Gap",
+			yOffset = 74,
+			divider = false,
+			xLeft = 214,
+			xRight = -14,
+			minVal = 0,
+			maxVal = 20,
+			step = 1,
+			minText = "0 px",
+			maxText = "20 px",
+			formatVal = function(v) return v .. " px" end,
+			tip = "Vertical spacing in pixels between raid rows & members (0-20 px). Applies live out of combat.",
+			onChanged = function(v)
+				ns.GetOptionsDB().raidSpacingY = v
+				if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
+			end,
+		})
+
+		local raidNote = card2:CreateFontString(nil, "OVERLAY")
+		raidNote:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		raidNote:SetPoint("TOPLEFT", 14, -152)
+		raidNote:SetPoint("TOPRIGHT", -14, -152)
+		raidNote:SetJustifyH("LEFT")
+		raidNote:SetTextColor(0.62, 0.62, 0.68)
+		raidNote:SetText("Groups / Row and Gaps update live out of combat (works in /brun test).")
+
+		pageRefreshers.raid = function()
+			grpVal:SetText(tostring(ns.GetRaidGroupsPerRow()))
+			local curMax = ns.GetRaidMaxGroups()
+			for _, b in ipairs(maxGroupBtns) do
+				b:SetActive(b.groupCount == curMax)
+			end
+			raidGapXSlider:SetValueSilent(ns.GetRaidSpacingX())
+			raidGapYSlider:SetValueSilent(ns.GetRaidSpacingY())
+		end
+	end
+
+	-- Page 7: Click-Cast
 	do
 		local p = pages.clickcast
 		local card1 = CreateCard(p, "Click-Casting (Party & Raid)", 66, 10)
@@ -2315,8 +2874,8 @@ function ns.ToggleConfigGUI()
 			tip = "Bind spells, Blizzard Unit Menu, Target, Focus, or Assist to mouse clicks on Party & Raid frames. Applies live out of combat.",
 		}, 1)
 		ccEnableRow:HookScript("OnClick", function()
-			if RefreshClickCastUI then RefreshClickCastUI() end
-			if RefreshGroupUI then RefreshGroupUI() end
+			if pageRefreshers.clickcast then pageRefreshers.clickcast() end
+			if pageRefreshers.party then pageRefreshers.party() end
 		end)
 
 		local card2 = CreateCard(p, "Class Click Bindings", 258, 84)
@@ -2360,8 +2919,8 @@ function ns.ToggleConfigGUI()
 			if ns.UpdateClickCastFrames then
 				ns.UpdateClickCastFrames()
 			end
-			if RefreshClickCastUI then RefreshClickCastUI() end
-			if RefreshGroupUI then RefreshGroupUI() end
+			if pageRefreshers.clickcast then pageRefreshers.clickcast() end
+			if pageRefreshers.party then pageRefreshers.party() end
 		end
 
 		local addBtn = CreateActionButton(card2, "+ Add", 56, 18, function()
@@ -2408,8 +2967,8 @@ function ns.ToggleConfigGUI()
 				ns.ResetClassClickCastBindings()
 			end
 			ccOffset = 0
-			if RefreshClickCastUI then RefreshClickCastUI() end
-			if RefreshGroupUI then RefreshGroupUI() end
+			if pageRefreshers.clickcast then pageRefreshers.clickcast() end
+			if pageRefreshers.party then pageRefreshers.party() end
 		end)
 		resetClassBtn:SetPoint("TOPRIGHT", -10, -5)
 		resetClassBtn.label:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -2477,7 +3036,7 @@ function ns.ToggleConfigGUI()
 		card2:EnableMouseWheel(true)
 		card2:SetScript("OnMouseWheel", function(_, delta)
 			ccOffset = ccOffset - (delta > 0 and 1 or -1)
-			if RefreshClickCastUI then RefreshClickCastUI() end
+			if pageRefreshers.clickcast then pageRefreshers.clickcast() end
 		end)
 
 		local function BuildSpellMenuItems()
@@ -2612,7 +3171,7 @@ function ns.ToggleConfigGUI()
 		summaryText:SetJustifyH("LEFT")
 		summaryText:SetWordWrap(false)
 
-		RefreshClickCastUI = function()
+		pageRefreshers.clickcast = function()
 			local ccEnabled = (ns.GetOptionsDB().enableClickCast == true)
 			local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings() or {}
 			local total = #bindings
@@ -2690,11 +3249,10 @@ function ns.ToggleConfigGUI()
 		end
 	end
 
-	-- Page 6: Colors
-	local RefreshColorUI
+	-- Page 8: Colors
 	do
 		local p = pages.colors
-		local card1 = CreateCard(p, "Health Bar Color Mode", 104, 10)
+		local card1 = CreateCard(p, "Health Bar Color Mode", 98, 4)
 
 		local liveBadge = card1:CreateFontString(nil, "OVERLAY")
 		liveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -2711,8 +3269,8 @@ function ns.ToggleConfigGUI()
 
 		local modeDesc = card1:CreateFontString(nil, "OVERLAY")
 		modeDesc:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		modeDesc:SetPoint("TOPLEFT", 14, -63)
-		modeDesc:SetPoint("TOPRIGHT", -12, -63)
+		modeDesc:SetPoint("TOPLEFT", 14, -58)
+		modeDesc:SetPoint("TOPRIGHT", -12, -58)
 		modeDesc:SetJustifyH("LEFT")
 		modeDesc:SetTextColor(0.66, 0.66, 0.72)
 
@@ -2723,13 +3281,13 @@ function ns.ToggleConfigGUI()
 		}
 
 		for idx, def in ipairs(modeDefs) do
-			local btn = CreateActionButton(card1, def.label, 122, 26, function()
+			local btn = CreateActionButton(card1, def.label, 122, 24, function()
 				ns.GetOptionsDB().healthColorMode = def.id
 				ns.ApplySavedOptions()
-				RefreshColorUI()
+				if pageRefreshers.colors then pageRefreshers.colors() end
 			end)
 			if idx == 1 then
-				btn:SetPoint("TOPLEFT", 12, -33)
+				btn:SetPoint("TOPLEFT", 12, -31)
 			else
 				btn:SetPoint("LEFT", modeButtons[idx - 1], "RIGHT", 10, 0)
 			end
@@ -2752,15 +3310,18 @@ function ns.ToggleConfigGUI()
 			label = "Keep Class Colors on Other Units (Player Only)",
 			tip = "When enabled, Blizzard Green or Custom Class color applies only to your Player frame; Target, Party & Raid keep default class colors.",
 		}, 3)
+		playerOnlyRow:ClearAllPoints()
+		playerOnlyRow:SetPoint("TOPLEFT", 8, -73)
+		playerOnlyRow:SetPoint("TOPRIGHT", -8, -73)
 		playerOnlyRow:HookScript("OnClick", function()
-			if RefreshColorUI then RefreshColorUI() end
+			if pageRefreshers.colors then pageRefreshers.colors() end
 		end)
 
-		local card2 = CreateCard(p, "Custom Class Colors", 222, 122)
+		local card2 = CreateCard(p, "Custom Class Colors", 180, 106)
 		local resetColorsBtn = CreateActionButton(card2, "Reset Colors", 86, 18, function()
 			table.wipe(ns.GetClassColorsDB())
 			ns.ApplySavedOptions()
-			RefreshColorUI()
+			if pageRefreshers.colors then pageRefreshers.colors() end
 		end)
 		resetColorsBtn:SetPoint("TOPRIGHT", -10, -5)
 		resetColorsBtn.label:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -2798,10 +3359,10 @@ function ns.ToggleConfigGUI()
 			local col = (idx - 1) % 2
 			local row = math.floor((idx - 1) / 2)
 			local x = (col == 0) and 12 or 210
-			local y = 33 + row * 25
+			local y = 30 + row * 21
 
 			local item = CreateFrame("Button", nil, card2)
-			item:SetSize(188, 22)
+			item:SetSize(188, 20)
 			item:SetPoint("TOPLEFT", x, -y)
 
 			local hoverBg = item:CreateTexture(nil, "BACKGROUND")
@@ -2860,7 +3421,7 @@ function ns.ToggleConfigGUI()
 					opts.healthColorMode = "custom"
 					classDB[token] = { r = nr, g = ng, b = nb }
 					ns.ApplySavedOptions()
-					RefreshColorUI()
+					if pageRefreshers.colors then pageRefreshers.colors() end
 				end, function()
 					opts.healthColorMode = prevMode
 					if prevColor then
@@ -2869,7 +3430,7 @@ function ns.ToggleConfigGUI()
 						classDB[token] = nil
 					end
 					ns.ApplySavedOptions()
-					RefreshColorUI()
+					if pageRefreshers.colors then pageRefreshers.colors() end
 				end)
 			end)
 
@@ -2881,7 +3442,7 @@ function ns.ToggleConfigGUI()
 			}
 		end
 
-		RefreshColorUI = function()
+		pageRefreshers.colors = function()
 			local opts = ns.GetOptionsDB()
 			local mode = (opts.healthColorMode == "blizzard" or opts.healthColorMode == "custom") and opts.healthColorMode or "class"
 			for _, btn in ipairs(modeButtons) do
@@ -2910,13 +3471,138 @@ function ns.ToggleConfigGUI()
 				row.label:SetAlpha(isCustom and 1 or 0.65)
 			end
 		end
+
+		local card3 = CreateCard(p, "Friendly Unit Level Color", 80, 290)
+
+		local resetLvlBtn = CreateActionButton(card3, "Reset", 56, 18, function()
+			local opts = ns.GetOptionsDB()
+			opts.friendlyLevelColor = "ffff00"
+			opts.friendlyLevelUseDifficulty = false
+			ns.ApplySavedOptions()
+			if checkboxes.friendlyLevelUseDifficulty then
+				checkboxes.friendlyLevelUseDifficulty:SetChecked(false)
+			end
+			if pageRefreshers.colors then pageRefreshers.colors() end
+		end)
+		resetLvlBtn:SetPoint("TOPRIGHT", -10, -5)
+		resetLvlBtn.label:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		resetLvlBtn:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Reset Friendly Level Color", 1, 0.82, 0)
+			GameTooltip:AddLine("Restore friendly unit level color to default yellow (#FFFF00) and disable difficulty coloring.", 0.85, 0.85, 0.9, true)
+			GameTooltip:Show()
+		end)
+		resetLvlBtn:HookScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+
+		local liveLvlBadge = card3:CreateFontString(nil, "OVERLAY")
+		liveLvlBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		liveLvlBadge:SetPoint("TOPRIGHT", -74, -11)
+		liveLvlBadge:SetTextColor(0.35, 0.78, 0.45)
+		liveLvlBadge:SetText("LIVE")
+
+		local lvlSwatchBtn = CreateFrame("Button", nil, card3)
+		lvlSwatchBtn:SetPoint("TOPLEFT", 8, -31)
+		lvlSwatchBtn:SetPoint("TOPRIGHT", -8, -31)
+		lvlSwatchBtn:SetHeight(22)
+
+		local lvlHoverBg = lvlSwatchBtn:CreateTexture(nil, "BACKGROUND")
+		lvlHoverBg:SetAllPoints()
+		lvlHoverBg:SetColorTexture(1, 1, 1, 0.045)
+		lvlHoverBg:Hide()
+
+		local lvlSwatchFrame = CreateFrame("Frame", nil, lvlSwatchBtn, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		lvlSwatchFrame:SetSize(16, 16)
+		lvlSwatchFrame:SetPoint("LEFT", 6, 0)
+		StyleFlatBox(lvlSwatchFrame, 0.05, 0.05, 0.07, 1, 0.34, 0.34, 0.40, 1)
+
+		local lvlSwatchTex = lvlSwatchFrame:CreateTexture(nil, "ARTWORK")
+		lvlSwatchTex:SetPoint("TOPLEFT", 2, -2)
+		lvlSwatchTex:SetPoint("BOTTOMRIGHT", -2, 2)
+		lvlSwatchTex:SetTexture(TEXTURE)
+
+		local lvlLabel = lvlSwatchBtn:CreateFontString(nil, "OVERLAY")
+		lvlLabel:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		lvlLabel:SetPoint("LEFT", lvlSwatchFrame, "RIGHT", 8, 0)
+		lvlLabel:SetText("Friendly Level Number Color")
+		lvlLabel:SetTextColor(0.92, 0.92, 0.95)
+
+		local lvlPreviewFs = lvlSwatchBtn:CreateFontString(nil, "OVERLAY")
+		lvlPreviewFs:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		lvlPreviewFs:SetPoint("RIGHT", -8, 0)
+		lvlPreviewFs:SetJustifyH("RIGHT")
+
+		lvlSwatchBtn:SetScript("OnEnter", function(self)
+			lvlHoverBg:Show()
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("Friendly Level Number Color", 1, 0.82, 0)
+			GameTooltip:AddLine("Pick the color used for the level number on friendly players and NPCs (default yellow #FFFF00). Applies live and disables difficulty coloring if enabled.", 0.85, 0.85, 0.9, true)
+			GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+			GameTooltip:Show()
+		end)
+		lvlSwatchBtn:SetScript("OnLeave", function()
+			lvlHoverBg:Hide()
+			GameTooltip:Hide()
+		end)
+		lvlSwatchBtn:SetScript("OnClick", function()
+			local opts = ns.GetOptionsDB()
+			local prevHex = opts.friendlyLevelColor
+			local prevUseDiff = opts.friendlyLevelUseDifficulty
+			local startR, startG, startB = ns.GetFriendlyLevelColorRGB()
+
+			OpenColorPicker(startR, startG, startB, function(nr, ng, nb)
+				opts.friendlyLevelUseDifficulty = false
+				opts.friendlyLevelColor = string.format(
+					"%02x%02x%02x",
+					math.floor(nr * 255 + 0.5),
+					math.floor(ng * 255 + 0.5),
+					math.floor(nb * 255 + 0.5)
+				)
+				ns.ApplySavedOptions()
+				if checkboxes.friendlyLevelUseDifficulty then
+					checkboxes.friendlyLevelUseDifficulty:SetChecked(false)
+				end
+				if pageRefreshers.colors then pageRefreshers.colors() end
+			end, function()
+				opts.friendlyLevelColor = prevHex
+				opts.friendlyLevelUseDifficulty = prevUseDiff
+				ns.ApplySavedOptions()
+				if checkboxes.friendlyLevelUseDifficulty then
+					checkboxes.friendlyLevelUseDifficulty:SetChecked(prevUseDiff == true)
+				end
+				if pageRefreshers.colors then pageRefreshers.colors() end
+			end)
+		end)
+
+		local lvlDiffRow = CreateToggleRow(card3, {
+			key = "friendlyLevelUseDifficulty",
+			label = "Use Difficulty Color on Friendly Units",
+			tip = "Use level-difference coloring (red/orange/green/gray) on friendly players and NPCs instead of the fixed color above.",
+		}, 2)
+		lvlDiffRow:HookScript("OnClick", function()
+			if pageRefreshers.colors then pageRefreshers.colors() end
+		end)
+
+		local baseRefreshColors = pageRefreshers.colors
+		pageRefreshers.colors = function()
+			baseRefreshColors()
+			local opts = ns.GetOptionsDB()
+			local lr, lg, lb, lhex = ns.GetFriendlyLevelColorRGB()
+			local useDiff = (opts.friendlyLevelUseDifficulty == true)
+			lvlSwatchTex:SetVertexColor(lr, lg, lb, 1)
+			lvlPreviewFs:SetText(string.format("|cffffffffL|r|cff%s20|r  |cff888899#%s|r", lhex, lhex:upper()))
+			lvlSwatchBtn:SetAlpha(useDiff and 0.55 or 1)
+			if checkboxes.friendlyLevelUseDifficulty then
+				checkboxes.friendlyLevelUseDifficulty:SetChecked(useDiff)
+			end
+		end
 	end
 
-	-- Page 6: Aggro & Threat
-	local RefreshThreatUI
+	-- Page 9: Aggro & Threat
 	do
 		local p = pages.threat
-		local card1 = CreateCard(p, "Unit Frame Aggro Indicator", 132, 12)
+		local card1 = CreateCard(p, "Unit Frame Aggro Indicator", 154, 10)
 		local threatToggleRow = CreateToggleRow(card1, {
 			key = "enableThreatHighlight",
 			label = "Enable Aggro / Threat Indicator",
@@ -2925,17 +3611,19 @@ function ns.ToggleConfigGUI()
 
 		local styleButtons = {}
 		local styleDefs = {
-			{ id = "backdrop", label = "Border", width = 66, tip = "Color the frame's 2px outer border by threat level (no bar bleed)." },
-			{ id = "glow", label = "Outer Glow", width = 86, tip = "Soft feathered outer glow radiating around the frame (no bar bleed)." },
-			{ id = "tint", label = "Tint", width = 54, tip = "Classic red/orange/yellow backdrop tint glowing behind Health & Power bars." },
-			{ id = "badge", label = "Badge", width = 62, tip = "Display an AGGRO / HIGH / THREAT pill above standard frames (or [!] on compact frames)." },
-			{ id = "both", label = "Glow + Badge", width = 95, tip = "Soft feathered outer glow radiating around the frame + AGGRO / [!] badge." },
+			{ id = "backdrop", label = "Border", width = 66, row = 1, tip = "Color the frame's 2px outer border by threat level (no bar bleed)." },
+			{ id = "glow", label = "Outer Glow", width = 86, row = 1, tip = "Soft feathered outer glow radiating around the frame (no bar bleed)." },
+			{ id = "tint", label = "Tint", width = 54, row = 1, tip = "Classic red/orange/yellow backdrop tint glowing behind Health & Power bars." },
+			{ id = "badge", label = "Badge", width = 62, row = 1, tip = "Display an AGGRO / HIGH / THREAT pill above standard frames (or [!] on compact frames)." },
+			{ id = "both", label = "Glow + Badge", width = 95, row = 1, tip = "Soft feathered outer glow radiating around the frame + AGGRO / [!] badge." },
+			{ id = "pixel", label = "Pixel Glow", width = 92, row = 2, tip = "Animated pixel-border glow powered by LibCustomGlow-1.0." },
+			{ id = "autocast", label = "Autocast Glow", width = 108, row = 2, tip = "Animated autocast sparkle glow powered by LibCustomGlow-1.0." },
 		}
 
 		local styleDesc = card1:CreateFontString(nil, "OVERLAY")
 		styleDesc:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		styleDesc:SetPoint("TOPLEFT", 14, -96)
-		styleDesc:SetPoint("TOPRIGHT", -12, -96)
+		styleDesc:SetPoint("TOPLEFT", 14, -122)
+		styleDesc:SetPoint("TOPRIGHT", -12, -122)
 		styleDesc:SetJustifyH("LEFT")
 		styleDesc:SetTextColor(0.66, 0.66, 0.72)
 
@@ -2945,19 +3633,32 @@ function ns.ToggleConfigGUI()
 			tint = "Style: Classic backdrop tint glowing through Health & Power bars.",
 			badge = "Style: Non-overlapping AGGRO pill above the frame (no border glow).",
 			both = "Style: Soft feathered outer glow + above-frame AGGRO pill.",
+			pixel = "Style: Animated pixel-border glow (LibCustomGlow-1.0).",
+			autocast = "Style: Animated autocast sparkle glow (LibCustomGlow-1.0).",
 		}
 
+		local prevRow1, prevRow2
 		for idx, def in ipairs(styleDefs) do
-			local btn = CreateActionButton(card1, def.label, def.width, 24, function()
+			local btn = CreateActionButton(card1, def.label, def.width, 22, function()
 				if not ns.GetOptionsDB().enableThreatHighlight then return end
 				ns.GetOptionsDB().threatStyle = def.id
 				ns.ApplySavedOptions()
-				RefreshThreatUI()
+				if pageRefreshers.threat then pageRefreshers.threat() end
 			end)
-			if idx == 1 then
-				btn:SetPoint("TOPLEFT", 12, -62)
+			if def.row == 1 then
+				if not prevRow1 then
+					btn:SetPoint("TOPLEFT", 12, -60)
+				else
+					btn:SetPoint("LEFT", prevRow1, "RIGHT", 6, 0)
+				end
+				prevRow1 = btn
 			else
-				btn:SetPoint("LEFT", styleButtons[idx - 1], "RIGHT", 6, 0)
+				if not prevRow2 then
+					btn:SetPoint("TOPLEFT", 12, -88)
+				else
+					btn:SetPoint("LEFT", prevRow2, "RIGHT", 6, 0)
+				end
+				prevRow2 = btn
 			end
 			btn:HookScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2978,10 +3679,10 @@ function ns.ToggleConfigGUI()
 		end
 
 		threatToggleRow:HookScript("OnClick", function()
-			if RefreshThreatUI then RefreshThreatUI() end
+			if pageRefreshers.threat then pageRefreshers.threat() end
 		end)
 
-		local card2 = CreateCard(p, "Target Threat Percentage", 114, 156)
+		local card2 = CreateCard(p, "Target Threat Percentage", 114, 174)
 		CreateToggleRow(card2, {
 			key = "showTargetThreat",
 			label = "Show Threat % Bar on Target Frame",
@@ -3004,10 +3705,11 @@ function ns.ToggleConfigGUI()
 		threatNote:SetTextColor(0.62, 0.62, 0.68)
 		threatNote:SetText("Displays above Target's top-left corner while on an enemy's threat table.")
 
-		RefreshThreatUI = function()
+		pageRefreshers.threat = function()
 			local opts = ns.GetOptionsDB()
 			local enabled = (opts.enableThreatHighlight ~= false)
-			local style = (opts.threatStyle == "glow" or opts.threatStyle == "tint" or opts.threatStyle == "badge" or opts.threatStyle == "both") and opts.threatStyle or "backdrop"
+			local s = opts.threatStyle
+			local style = (s == "glow" or s == "tint" or s == "badge" or s == "both" or s == "pixel" or s == "autocast") and s or "backdrop"
 			for _, btn in ipairs(styleButtons) do
 				btn:SetActive(enabled and btn.styleId == style)
 				btn:SetAlpha(enabled and 1 or 0.45)
@@ -3017,8 +3719,7 @@ function ns.ToggleConfigGUI()
 		end
 	end
 
-	-- Page 7: Appearance (LibSharedMedia-3.0 + Font/Bar/Border Style)
-	local RefreshAppearanceUI
+	-- Page 10: Appearance (LibSharedMedia-3.0 + Font/Bar/Border Style)
 	do
 		local p = pages.appearance
 		local card1 = CreateCard(p, "Textures & Fonts", 122, 10)
@@ -3026,13 +3727,8 @@ function ns.ToggleConfigGUI()
 		local lsmBadge = card1:CreateFontString(nil, "OVERLAY")
 		lsmBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
 		lsmBadge:SetPoint("TOPRIGHT", -12, -11)
-		if ns.IsLSMAvailable() then
-			lsmBadge:SetTextColor(0.35, 0.78, 0.45)
-			lsmBadge:SetText("LSM Active")
-		else
-			lsmBadge:SetTextColor(0.6, 0.6, 0.66)
-			lsmBadge:SetText("Built-in Media")
-		end
+		lsmBadge:SetTextColor(0.35, 0.78, 0.45)
+		lsmBadge:SetText("LSM-3.0")
 
 		local function CreateMediaSelector(yOff, labelText, mediaType, onChosen)
 			local lbl = card1:CreateFontString(nil, "OVERLAY")
@@ -3080,7 +3776,7 @@ function ns.ToggleConfigGUI()
 				OpenMediaDropdown(self, mediaType, cur, function(chosen)
 					onChosen(chosen)
 					ns.ApplyMedia()
-					RefreshAppearanceUI()
+					if pageRefreshers.appearance then pageRefreshers.appearance() end
 				end)
 			end)
 
@@ -3100,9 +3796,7 @@ function ns.ToggleConfigGUI()
 		lsmNote:SetPoint("TOPRIGHT", -12, -99)
 		lsmNote:SetJustifyH("LEFT")
 		lsmNote:SetTextColor(0.62, 0.62, 0.68)
-		lsmNote:SetText(ns.IsLSMAvailable()
-			and "LibSharedMedia-3.0 active: shared textures & fonts apply live."
-			or "Using built-in media. Add SharedMedia / LSM-3.0 addons for more.")
+		lsmNote:SetText("LibSharedMedia-3.0 active: shared textures & fonts apply live.")
 
 		local card2 = CreateCard(p, "Typography & Frame Style", 204, 140)
 
@@ -3131,7 +3825,7 @@ function ns.ToggleConfigGUI()
 			local b = CreateActionButton(card2, def.label, def.w, 22, function()
 				ns.GetOptionsDB().fontOutline = def.id
 				ns.ApplyMedia()
-				RefreshAppearanceUI()
+				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #outlineDefs then
 				b:SetPoint("TOPRIGHT", -14, -34)
@@ -3153,7 +3847,7 @@ function ns.ToggleConfigGUI()
 			local opts = ns.GetOptionsDB()
 			opts.fontSizeOffset = math.min(4, ns.GetFontSizeOffset() + 1)
 			ns.ApplyMedia()
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		sizePlus:SetPoint("TOPRIGHT", -14, -68)
 
@@ -3168,7 +3862,7 @@ function ns.ToggleConfigGUI()
 			local opts = ns.GetOptionsDB()
 			opts.fontSizeOffset = math.max(-3, ns.GetFontSizeOffset() - 1)
 			ns.ApplyMedia()
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		sizeMinus:SetPoint("RIGHT", sizeVal, "LEFT", -6, 0)
 
@@ -3183,7 +3877,7 @@ function ns.ToggleConfigGUI()
 			local opts = ns.GetOptionsDB()
 			opts.barAlpha = math.min(1.0, math.floor((ns.GetBarAlpha() + 0.05) * 20 + 0.5) / 20)
 			ns.ApplyMedia()
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		alphaPlus:SetPoint("TOPRIGHT", -14, -102)
 
@@ -3198,7 +3892,7 @@ function ns.ToggleConfigGUI()
 			local opts = ns.GetOptionsDB()
 			opts.barAlpha = math.max(0.5, math.floor((ns.GetBarAlpha() - 0.05) * 20 + 0.5) / 20)
 			ns.ApplyMedia()
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		alphaMinus:SetPoint("RIGHT", alphaVal, "LEFT", -6, 0)
 
@@ -3220,7 +3914,7 @@ function ns.ToggleConfigGUI()
 			local b = CreateActionButton(card2, def.label, 74, 22, function()
 				ns.GetOptionsDB().borderSize = def.size
 				ns.ApplyMedia()
-				RefreshAppearanceUI()
+				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #borderDefs then
 				b:SetPoint("TOPRIGHT", -14, -136)
@@ -3241,18 +3935,18 @@ function ns.ToggleConfigGUI()
 		local smoothOffBtn = CreateActionButton(card2, "Off", 74, 22, function()
 			ns.GetOptionsDB().smoothBars = false
 			if ns.ApplySmoothBars then ns.ApplySmoothBars() end
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		smoothOffBtn:SetPoint("TOPRIGHT", -14, -170)
 
 		local smoothOnBtn = CreateActionButton(card2, "On", 74, 22, function()
 			ns.GetOptionsDB().smoothBars = true
 			if ns.ApplySmoothBars then ns.ApplySmoothBars() end
-			RefreshAppearanceUI()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
 		smoothOnBtn:SetPoint("RIGHT", smoothOffBtn, "LEFT", -8, 0)
 
-		RefreshAppearanceUI = function()
+		pageRefreshers.appearance = function()
 			local opts = ns.GetOptionsDB()
 			local texKey = opts.statusBarTexture or "oUF_Brun"
 			texBtn.preview:SetTexture(ns.FetchMedia("statusbar", texKey))
@@ -3291,20 +3985,224 @@ function ns.ToggleConfigGUI()
 		end
 	end
 
-	local function SyncAllControls(curOpts, markReload)
+	local SyncAllControls
+
+	-- Page 11: Profiles
+	do
+		local p = pages.profiles
+		local card1 = CreateCard(p, "Profile Management", 132, 6)
+
+		local charLbl = card1:CreateFontString(nil, "OVERLAY")
+		charLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		charLbl:SetPoint("TOPLEFT", 14, -33)
+		charLbl:SetTextColor(0.65, 0.65, 0.72)
+
+		local profLbl = card1:CreateFontString(nil, "OVERLAY")
+		profLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		profLbl:SetPoint("TOPLEFT", 14, -61)
+		profLbl:SetTextColor(0.92, 0.92, 0.95)
+		profLbl:SetText("Active Profile")
+
+		local profBtn = CreateFrame("Button", nil, card1, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		profBtn:SetSize(220, 22)
+		profBtn:SetPoint("TOPLEFT", 132, -57)
+		StyleFlatBox(profBtn, 0.11, 0.11, 0.14, 1, 0.30, 0.30, 0.36, 1)
+
+		local profVal = profBtn:CreateFontString(nil, "OVERLAY")
+		profVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		profVal:SetPoint("LEFT", 8, 0)
+		profVal:SetPoint("RIGHT", -18, 0)
+		profVal:SetJustifyH("LEFT")
+		profVal:SetWordWrap(false)
+		profVal:SetTextColor(1, 0.84, 0.45)
+
+		local profArr = profBtn:CreateFontString(nil, "OVERLAY")
+		profArr:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		profArr:SetPoint("RIGHT", -6, 0)
+		profArr:SetTextColor(0.75, 0.75, 0.82)
+		profArr:SetText("v")
+
+		profBtn:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(1, 0.56, 0.12, 1) end)
+		profBtn:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(0.30, 0.30, 0.36, 1) end)
+		profBtn:SetScript("OnClick", function(self)
+			if InCombatLockdown() then return end
+			local cur = ns.GetActiveProfileName()
+			local items = {}
+			for _, name in ipairs(ns.GetProfileList()) do
+				table.insert(items, { value = name, label = name })
+			end
+			OpenChoiceDropdown(self, items, cur, 220, function(chosen)
+				if chosen ~= cur and ns.SwitchProfile(chosen) then
+					SyncAllControls(ns.GetOptionsDB(), true)
+				end
+			end)
+		end)
+
+		local profStatus = card1:CreateFontString(nil, "OVERLAY")
+		profStatus:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		profStatus:SetPoint("TOPLEFT", 14, -116)
+		profStatus:SetPoint("TOPRIGHT", -14, -116)
+		profStatus:SetJustifyH("LEFT")
+		profStatus:SetTextColor(0.62, 0.62, 0.68)
+
+		local newBtn = CreateActionButton(card1, "+ New", 74, 22, function()
+			if InCombatLockdown() or not StaticPopup_Show then return end
+			pendingCustomSpellCallback = function(rawName)
+				local trimmed = type(rawName) == "string" and rawName:match("^%s*(.-)%s*$") or ""
+				if trimmed ~= "" and ns.CreateProfile(trimmed, true) then
+					SyncAllControls(ns.GetOptionsDB(), true)
+					profStatus:SetTextColor(0.35, 0.85, 0.45)
+					profStatus:SetText("Created & switched to profile: " .. trimmed)
+				else
+					profStatus:SetTextColor(1, 0.35, 0.35)
+					profStatus:SetText("Profile name empty or already exists.")
+				end
+			end
+			local popup = StaticPopup_Show("OUF_BRUN_NEW_PROFILE")
+			if popup then popup:Raise() end
+		end)
+		newBtn:SetPoint("TOPLEFT", 14, -88)
+
+		local copyBtn = CreateActionButton(card1, "Copy From...", 108, 22, function(self)
+			if InCombatLockdown() then return end
+			local cur = ns.GetActiveProfileName()
+			local items = {}
+			for _, name in ipairs(ns.GetProfileList()) do
+				if name ~= cur then
+					table.insert(items, { value = name, label = name })
+				end
+			end
+			if #items == 0 then
+				profStatus:SetTextColor(1, 0.65, 0.25)
+				profStatus:SetText("Create another profile first to copy from it.")
+				return
+			end
+			OpenChoiceDropdown(self, items, nil, 180, function(srcName)
+				if ns.CopyProfile(srcName) then
+					SyncAllControls(ns.GetOptionsDB(), true)
+					profStatus:SetTextColor(0.35, 0.85, 0.45)
+					profStatus:SetText("Copied settings from '" .. srcName .. "' into '" .. cur .. "'.")
+				end
+			end)
+		end)
+		copyBtn:SetPoint("LEFT", newBtn, "RIGHT", 8, 0)
+
+		local delBtn = CreateActionButton(card1, "Delete Profile...", 120, 22, function(self)
+			if InCombatLockdown() then return end
+			local cur = ns.GetActiveProfileName()
+			local items = {}
+			for _, name in ipairs(ns.GetProfileList()) do
+				if name ~= "Default" and name ~= cur then
+					table.insert(items, { value = name, label = name, r = 1, g = 0.55, b = 0.55 })
+				end
+			end
+			if #items == 0 then
+				profStatus:SetTextColor(1, 0.65, 0.25)
+				profStatus:SetText("No inactive non-Default profiles to delete.")
+				return
+			end
+			OpenChoiceDropdown(self, items, nil, 180, function(targetName)
+				if ns.DeleteProfile(targetName) then
+					profStatus:SetTextColor(1, 0.75, 0.35)
+					profStatus:SetText("Deleted profile: " .. targetName)
+				end
+			end)
+		end)
+		delBtn:SetPoint("LEFT", copyBtn, "RIGHT", 8, 0)
+
+		local card2 = CreateCard(p, "Export / Import Profile", 218, 146)
+
+		local ioModeBadge = card2:CreateFontString(nil, "OVERLAY")
+		ioModeBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		ioModeBadge:SetPoint("TOPRIGHT", -12, -11)
+		ioModeBadge:SetTextColor(0.35, 0.78, 0.45)
+		ioModeBadge:SetText("OUFBRUN2 (LibDeflate)")
+
+		local ioStatus = card2:CreateFontString(nil, "OVERLAY")
+		ioStatus:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		ioStatus:SetPoint("BOTTOMLEFT", 14, 10)
+		ioStatus:SetPoint("BOTTOMRIGHT", -14, 10)
+		ioStatus:SetJustifyH("LEFT")
+		ioStatus:SetWordWrap(false)
+		ioStatus:SetTextColor(0.62, 0.62, 0.68)
+		ioStatus:SetText("Click Export Current to copy your active profile, or paste & click Import.")
+
+		local ioBoxBg = CreateFrame("Frame", nil, card2, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		ioBoxBg:SetPoint("TOPLEFT", 12, -62)
+		ioBoxBg:SetPoint("BOTTOMRIGHT", -12, 26)
+		StyleFlatBox(ioBoxBg, 0.04, 0.04, 0.06, 1, 0.24, 0.24, 0.30, 1)
+
+		local ioScroll = CreateFrame("ScrollFrame", nil, ioBoxBg)
+		ioScroll:SetPoint("TOPLEFT", 6, -6)
+		ioScroll:SetPoint("BOTTOMRIGHT", -6, 6)
+		ioScroll:EnableMouseWheel(true)
+
+		local ioEdit = CreateFrame("EditBox", nil, ioScroll)
+		ioEdit:SetMultiLine(true)
+		ioEdit:SetAutoFocus(false)
+		ioEdit:SetFontObject(GameFontHighlightSmall or ChatFontNormal)
+		ioEdit:SetFont(FONT, SMALL_FONT_SIZE - 1, "")
+		ioEdit:SetWidth(374)
+		ioEdit:SetTextColor(0.92, 0.92, 0.95)
+		ioEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		ioScroll:SetScrollChild(ioEdit)
+		ioScroll:SetScript("OnMouseWheel", function(self, delta)
+			local cur = self:GetVerticalScroll()
+			local maxS = self:GetVerticalScrollRange()
+			self:SetVerticalScroll(math.max(0, math.min(maxS, cur - delta * 24)))
+		end)
+		ioBoxBg:EnableMouse(true)
+		ioBoxBg:SetScript("OnMouseDown", function() ioEdit:SetFocus() end)
+
+		local exportBtn = CreateActionButton(card2, "Export Current", 112, 22, function()
+			local str = ns.ExportProfileString()
+			ioEdit:SetText(str)
+			ioEdit:SetFocus()
+			ioEdit:HighlightText()
+			ioStatus:SetTextColor(0.35, 0.85, 0.45)
+			ioStatus:SetText("Exported active profile (" .. #str .. " chars). Press Ctrl+C to copy.")
+		end)
+		exportBtn:SetPoint("TOPLEFT", 12, -33)
+
+		local importBtn = CreateActionButton(card2, "Import String", 112, 22, function()
+			if InCombatLockdown() then
+				ioStatus:SetTextColor(1, 0.35, 0.35)
+				ioStatus:SetText("Cannot import profile during combat.")
+				return
+			end
+			local ok, msg = ns.ImportProfileString(ioEdit:GetText() or "")
+			if ok then
+				SyncAllControls(ns.GetOptionsDB(), true)
+				ioStatus:SetTextColor(0.35, 0.85, 0.45)
+			else
+				ioStatus:SetTextColor(1, 0.35, 0.35)
+			end
+			ioStatus:SetText(msg)
+		end)
+		importBtn:SetPoint("LEFT", exportBtn, "RIGHT", 8, 0)
+
+		local clearIoBtn = CreateActionButton(card2, "Clear", 64, 22, function()
+			ioEdit:SetText("")
+			ioEdit:ClearFocus()
+			ioStatus:SetTextColor(0.62, 0.62, 0.68)
+			ioStatus:SetText("Ready.")
+		end)
+		clearIoBtn:SetPoint("TOPRIGHT", -12, -33)
+
+		pageRefreshers.profiles = function()
+			charLbl:SetText("Character: " .. ns.GetCharacterKey())
+			profVal:SetText(ns.GetActiveProfileName())
+		end
+	end
+
+	SyncAllControls = function(curOpts, markReload)
 		for k, cb in pairs(checkboxes) do
 			cb:SetChecked(curOpts[k])
 		end
 		RefreshDependencies()
-		if RefreshGeneralUI then RefreshGeneralUI() end
-		if RefreshFramesUI then RefreshFramesUI() end
-		if RefreshSizingUI then RefreshSizingUI() end
-		if RefreshAurasUI then RefreshAurasUI() end
-		if RefreshGroupUI then RefreshGroupUI() end
-		if RefreshClickCastUI then RefreshClickCastUI() end
-		if RefreshColorUI then RefreshColorUI() end
-		if RefreshThreatUI then RefreshThreatUI() end
-		if RefreshAppearanceUI then RefreshAppearanceUI() end
+		for _, fn in pairs(pageRefreshers) do
+			fn()
+		end
 		if markReload then
 			reloadNeeded = true
 		end
@@ -3413,113 +4311,88 @@ end
 --===================================================--
 
 local minimapButton
+local ldbMinimapDB
 
 function ns.SetMinimapButtonShown(shown)
-	if minimapButton then
-		minimapButton:SetShown(shown)
+	if not ldbMinimapDB then return end
+	ldbMinimapDB.hide = not shown
+	if shown then
+		LDBIcon:Show("oUF_Brun")
+	else
+		LDBIcon:Hide("oUF_Brun")
 	end
 end
 
 function ns.CreateMinimapButton()
-	if minimapButton or not Minimap then return end
+	if minimapButton or ldbMinimapDB or not Minimap then return end
 
 	local FONT = ns.FONT
-
-	local btn = CreateFrame("Button", "oUF_BrunMinimapButton", Minimap)
-	btn:SetSize(31, 31)
-	btn:SetFrameStrata("MEDIUM")
-	btn:SetToplevel(true)
-	btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-
-	local overlay = btn:CreateTexture(nil, "OVERLAY")
-	overlay:SetSize(53, 53)
-	overlay:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-	overlay:SetPoint("TOPLEFT", 0, 0)
-
-	local background = btn:CreateTexture(nil, "BACKGROUND")
-	background:SetSize(20, 20)
-	background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-	background:SetVertexColor(0.12, 0.12, 0.14, 1.0)
-	background:SetPoint("TOPLEFT", 7, -5)
-
-	local iconText = btn:CreateFontString(nil, "ARTWORK")
-	iconText:SetFont(FONT, 15, "OUTLINE")
-	iconText:SetPoint("CENTER", background, "CENTER", 0.5, 0.5)
-	iconText:SetText("|cffff8000B|r")
-	iconText:SetShadowOffset(1, -1)
-	iconText:SetShadowColor(0, 0, 0, 1)
-
-	local function UpdatePosition()
-		local pos = (oUF_BrunDB and oUF_BrunDB.minimapPos) or 210
-		local angle = math.rad(pos)
-		local x, y = math.cos(angle), math.sin(angle)
-
-		local minimapShape = GetMinimapShape and GetMinimapShape() or "ROUND"
-		local isRound = (minimapShape == "ROUND")
-		local w = (Minimap:GetWidth() / 2) + 10
-		local h = (Minimap:GetHeight() / 2) + 10
-
-		if isRound then
-			x, y = x * w, y * h
-		else
-			local diagRadiusW = math.sqrt(2 * (w ^ 2)) - 10
-			local diagRadiusH = math.sqrt(2 * (h ^ 2)) - 10
-			x = math.max(-w, math.min(x * diagRadiusW, w))
-			y = math.max(-h, math.min(y * diagRadiusH, h))
-		end
-
-		btn:ClearAllPoints()
-		btn:SetPoint("CENTER", Minimap, "CENTER", x, y)
-	end
-	UpdatePosition()
-
-	btn:EnableMouse(true)
-	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	btn:RegisterForDrag("LeftButton")
-
-	btn:SetScript("OnDragStart", function(self)
-		self.dragging = true
-		self:SetScript("OnUpdate", function()
-			local mx, my = Minimap:GetCenter()
-			local cx, cy = GetCursorPosition()
-			local scale = Minimap:GetEffectiveScale()
-			cx, cy = cx / scale, cy / scale
-			local angle = math.deg(math.atan2(cy - my, cx - mx))
-			if angle < 0 then angle = angle + 360 end
-			if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
-			oUF_BrunDB.minimapPos = angle
-			UpdatePosition()
-		end)
-	end)
-
-	btn:SetScript("OnDragStop", function(self)
-		self.dragging = false
-		self:SetScript("OnUpdate", nil)
-	end)
-
-	btn:SetScript("OnClick", function(_, button)
-		if button == "RightButton" then
-			if ns.ToggleMovers then
-				ns.ToggleMovers()
-			end
-		else
-			ns.ToggleConfigGUI()
-		end
-	end)
-
-	btn:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("|cffff8000oUF_Brun|r")
-		GameTooltip:AddLine("Left-Click: |cffffffffToggle Settings Frame|r", 0.9, 0.9, 0.9)
-		GameTooltip:AddLine("Right-Click: |cffffffffUnlock / Lock Movers|r", 0.9, 0.9, 0.9)
-		GameTooltip:AddLine("Drag: |cffffffffMove Minimap Icon|r", 0.7, 0.7, 0.7)
-		GameTooltip:Show()
-	end)
-	btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-	minimapButton = btn
 	local opts = ns.GetOptionsDB()
-	btn:SetShown(opts.showMinimapIcon ~= false)
+	local isShown = (opts.showMinimapIcon ~= false)
+
+	local dataObj = LDB:GetDataObjectByName("oUF_Brun") or LDB:NewDataObject("oUF_Brun", {
+		type = "launcher",
+		text = "oUF_Brun",
+		label = "oUF_Brun",
+		icon = "Interface\\Icons\\INV_Misc_Gear_01",
+		OnClick = function(_, button)
+			if button == "RightButton" then
+				if ns.ToggleMovers then
+					ns.ToggleMovers()
+				end
+			elseif button == "MiddleButton" then
+				if ns.ToggleTestFrames then
+					ns.ToggleTestFrames()
+				end
+			else
+				ns.ToggleConfigGUI()
+			end
+		end,
+		OnTooltipShow = function(tt)
+			tt:AddLine("|cffff8000oUF_Brun|r")
+			tt:AddLine("Left-Click: |cffffffffToggle Settings Frame|r", 0.9, 0.9, 0.9)
+			tt:AddLine("Right-Click: |cffffffffUnlock / Lock Movers|r", 0.9, 0.9, 0.9)
+			tt:AddLine("Middle-Click: |cffffffffToggle Test Frames|r", 0.9, 0.9, 0.9)
+			tt:AddLine("Drag: |cffffffffMove Minimap Icon|r", 0.7, 0.7, 0.7)
+		end,
+	})
+
+	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
+	if type(oUF_BrunDB.MinimapIcon) ~= "table" then
+		oUF_BrunDB.MinimapIcon = {
+			minimapPos = tonumber(oUF_BrunDB.minimapPos) or 210,
+		}
+	elseif oUF_BrunDB.MinimapIcon.minimapPos == nil then
+		oUF_BrunDB.MinimapIcon.minimapPos = tonumber(oUF_BrunDB.minimapPos) or 210
+	end
+	ldbMinimapDB = oUF_BrunDB.MinimapIcon
+	ldbMinimapDB.hide = not isShown
+
+	LDBIcon:Register("oUF_Brun", dataObj, ldbMinimapDB)
+
+	local iconBtn = LDBIcon.GetMinimapButton and LDBIcon:GetMinimapButton("oUF_Brun")
+	if iconBtn then
+		if iconBtn.icon then
+			iconBtn.icon:Hide()
+		end
+		if not iconBtn._brunOverlay then
+			local bg = iconBtn:CreateTexture(nil, "BACKGROUND")
+			bg:SetSize(20, 20)
+			bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+			bg:SetVertexColor(0.12, 0.12, 0.14, 1.0)
+			bg:SetPoint("CENTER", 0, 0)
+
+			local txt = iconBtn:CreateFontString(nil, "ARTWORK")
+			txt:SetFont(FONT, 15, "OUTLINE")
+			txt:SetPoint("CENTER", bg, "CENTER", 0.5, 0.5)
+			txt:SetText("|cffff8000B|r")
+			txt:SetShadowOffset(1, -1)
+			txt:SetShadowColor(0, 0, 0, 1)
+			iconBtn._brunOverlay = txt
+		end
+		iconBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+		minimapButton = iconBtn
+	end
 end
 
 SLASH_OUFBRUN1 = "/brun"

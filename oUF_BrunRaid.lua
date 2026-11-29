@@ -243,6 +243,21 @@ local function CreateRaidStyle(self)
 		debuffs:SetPoint("CENTER", hp, "CENTER", 0, 0)
 		self.RaidDebuffs = debuffs
 	end
+
+	local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
+	if opts.raidShowPrivateAuras ~= false and ns.CreatePrivateAuras then
+		ns.CreatePrivateAuras(self, 12, "BOTTOMRIGHT", hp, "BOTTOMRIGHT", -1, 1, "LEFT")
+	end
+
+	if opts.raidShowHoTs == true and ns.CreateAuraWidget then
+		local hots = ns.CreateAuraWidget(self, "HELPFUL|PLAYER", 34, 10, 1, "LEFT", "DOWN", {
+			maxFrameCount = 3,
+			disableMouse = true,
+			frameLevel = hp:GetFrameLevel() + 5,
+		})
+		hots:SetPoint("TOPRIGHT", hp, "TOPRIGHT", -1, -1)
+		self.RaidHoTs = hots
+	end
 end
 
 oUF:RegisterStyle("BrunRaid", CreateRaidStyle)
@@ -303,13 +318,33 @@ local TEST_DUMMY_ROSTER = {
 }
 
 local testRaidDummies = {}
+local spawnedRaidHeaders = {}
+local raidAnchorRef
+
+local function GetRaidGridConfig()
+	local maxGroups = ns.GetRaidMaxGroups and ns.GetRaidMaxGroups() or 8
+	local perRow = ns.GetRaidGroupsPerRow and ns.GetRaidGroupsPerRow() or 5
+	local gapX = ns.GetRaidSpacingX and ns.GetRaidSpacingX() or 5
+	local gapY = ns.GetRaidSpacingY and ns.GetRaidSpacingY() or 3
+	return maxGroups, perRow, gapX, gapY
+end
+
+local function PositionRaidTestDummy(dummy, groupIdx, memberIdx, perRow, rW, rH, gapX, gapY)
+	local col = (groupIdx - 1) % perRow
+	local row = math.floor((groupIdx - 1) / perRow)
+	local rowOffset = rH * 5 + gapY * 4 + 12
+	local xOffset = col * (rW + gapX)
+	local yOffset = -row * rowOffset - (memberIdx - 1) * (rH + gapY)
+	dummy:ClearAllPoints()
+	dummy:SetPoint("TOPLEFT", raidAnchorRef, "TOPLEFT", xOffset, yOffset)
+end
 
 function ns.RefreshRaidTestDummyColors()
 	if not ns.GetHealthBarColorForClass then return end
 	for _, dummy in pairs(testRaidDummies) do
 		if dummy.hp and dummy.classToken then
 			local r, g, b = ns.GetHealthBarColorForClass(dummy.classToken)
-			dummy.hp:SetStatusBarColor(r, g, b, 0.8)
+			dummy.hp:SetStatusBarColor(r, g, b)
 			if dummy.hpbg then
 				dummy.hpbg:SetVertexColor(r, g, b, 0.3)
 			end
@@ -323,16 +358,13 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	local nameTxt, classToken, hpPct, ppPct, powerType, isOOR, statusTxt = unpack(sample)
 
 	local rW, rH = GetRaidDims()
+	local _, perRow, gapX, gapY = GetRaidGridConfig()
 	local dummy = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 	dummy:SetSize(rW, rH)
 	ns.ApplyBackdrop(dummy)
-
-	local col = (groupIdx - 1) % 5
-	local row = math.floor((groupIdx - 1) / 5)
-	local rowOffset = rH * 5 + 3 * 4 + 12
-	local xOffset = col * (rW + 5)
-	local yOffset = -row * rowOffset - (memberIdx - 1) * (rH + 3)
-	dummy:SetPoint("TOPLEFT", parent, "TOPLEFT", xOffset, yOffset)
+	dummy.groupIdx = groupIdx
+	dummy.memberIdx = memberIdx
+	PositionRaidTestDummy(dummy, groupIdx, memberIdx, perRow, rW, rH, gapX, gapY)
 
 	local cr, cg, cb
 	if ns.GetHealthBarColorForClass then
@@ -353,7 +385,9 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	if ns.TrackStatusBar then ns.TrackStatusBar(hp) end
 	hp:SetMinMaxValues(0, 1)
 	hp:SetValue(hpPct)
-	hp:SetStatusBarColor(cr, cg, cb, 0.8)
+	hp:SetStatusBarColor(cr, cg, cb)
+	hp:SetAlpha(ns.GetBarAlpha and ns.GetBarAlpha() or 0.8)
+	if ns.TrackHealthBar then ns.TrackHealthBar(hp) end
 
 	local hpbg = hp:CreateTexture(nil, "BORDER")
 	hpbg:SetAllPoints(dummy)
@@ -367,21 +401,27 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	if groupIdx == 1 and memberIdx == 2 then
 		dummy.testThreatStatus = 3
 		dummy.testDebuffCount = 2
+		dummy.testHoTCount = 2
 	elseif groupIdx == 1 and memberIdx == 3 then
 		dummy.testThreatStatus = 2
 		dummy.testDebuffCount = 0
+		dummy.testHoTCount = 1
 	elseif groupIdx == 1 and memberIdx == 4 then
 		dummy.testThreatStatus = 0
 		dummy.testDebuffCount = 1
+		dummy.testHoTCount = 0
 	elseif groupIdx == 2 and memberIdx == 2 then
 		dummy.testThreatStatus = 1
 		dummy.testDebuffCount = 1
+		dummy.testHoTCount = 2
 	elseif groupIdx == 3 and memberIdx == 2 then
 		dummy.testThreatStatus = 0
 		dummy.testDebuffCount = 2
+		dummy.testHoTCount = 1
 	else
 		dummy.testThreatStatus = 0
 		dummy.testDebuffCount = 0
+		dummy.testHoTCount = 0
 	end
 
 	if dummy.testDebuffCount > 0 then
@@ -390,6 +430,23 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 		rDebuffs:SetPoint("CENTER", hp, "CENTER", 0, 0)
 		rDebuffs:SetFrameLevel(hp:GetFrameLevel() + 4)
 		dummy.RaidDebuffs = rDebuffs
+	end
+
+	if dummy.testHoTCount > 0 then
+		local hotHolder = CreateFrame("Frame", nil, hp)
+		hotHolder:SetSize(20, 8)
+		hotHolder:SetPoint("TOPRIGHT", hp, "TOPRIGHT", -2, -1)
+		hotHolder:SetFrameLevel(hp:GetFrameLevel() + 5)
+		local hotColors = { { 0.25, 0.92, 0.35 }, { 1.0, 0.78, 0.2 } }
+		for h = 1, dummy.testHoTCount do
+			local sq = hotHolder:CreateTexture(nil, "OVERLAY")
+			sq:SetSize(6, 6)
+			sq:SetPoint("TOPRIGHT", -((h - 1) * 7), 0)
+			local c = hotColors[h]
+			sq:SetColorTexture(c[1], c[2], c[3], 0.95)
+		end
+		hotHolder:Hide()
+		dummy.TestHoTs = hotHolder
 	end
 
 	local pp = CreateFrame("StatusBar", nil, dummy)
@@ -464,10 +521,41 @@ end
 function ns.RefreshRaidTestDummyDebuffs()
 	if not ns.RenderTestDebuffIcons then return end
 	local active = ns.IsTestModeActive and ns.IsTestModeActive() or false
+	local showHoTs = ns.GetOptionsDB and (ns.GetOptionsDB().raidShowHoTs == true) or false
 	for _, dummy in pairs(testRaidDummies) do
 		if dummy.RaidDebuffs then
 			local count = (active and dummy:IsShown() and ns.IsDispelHighlightEnabled()) and (dummy.testDebuffCount or 0) or 0
 			ns.RenderTestDebuffIcons(dummy.RaidDebuffs, count, { size = 14, spacing = 2, growthX = "RIGHT", centered = true })
+		end
+		if dummy.TestHoTs then
+			dummy.TestHoTs:SetShown(active and dummy:IsShown() and showHoTs)
+		end
+	end
+end
+
+function ns.ApplyRaidLayout()
+	if InCombatLockdown() or not raidAnchorRef then return end
+	local rW, rH = GetRaidDims()
+	local maxGroups, perRow, gapX, gapY = GetRaidGridConfig()
+	local cols = math.min(perRow, maxGroups)
+	local rows = math.max(1, math.ceil(maxGroups / perRow))
+	local rowOffset = rH * 5 + gapY * 4 + 12
+	raidAnchorRef:SetSize(cols * rW + math.max(0, cols - 1) * gapX, rows * (rH * 5 + gapY * 4) + math.max(0, rows - 1) * 12)
+
+	for i = 1, 8 do
+		local header = spawnedRaidHeaders[i] or _G["oUF_BrunRaid" .. i]
+		if header then
+			local col = (i - 1) % perRow
+			local row = math.floor((i - 1) / perRow)
+			header:SetAttribute("yOffset", -gapY)
+			header:ClearAllPoints()
+			header:SetPoint("TOPLEFT", raidAnchorRef, "TOPLEFT", col * (rW + gapX), -row * rowOffset)
+		end
+	end
+
+	for _, dummy in pairs(testRaidDummies) do
+		if dummy.groupIdx and dummy.memberIdx then
+			PositionRaidTestDummy(dummy, dummy.groupIdx, dummy.memberIdx, perRow, rW, rH, gapX, gapY)
 		end
 	end
 end
@@ -481,9 +569,12 @@ function ns.ToggleRaidTestFrames(testModeActive)
 
 	if not ns.IsRaidFramesEnabled() then return end
 
+	local maxGroups = GetRaidGridConfig()
+	local raidInParty = ns.GetOptionsDB and (ns.GetOptionsDB().raidInParty == true) or false
+	local raidVis = raidInParty and "custom [group:raid] show; [group:party] show; hide" or "custom [group:raid] show; hide"
 	local raidAnchor = _G.oUF_BrunRaidAnchor
-	for i = 1, 8 do
-		local header = _G["oUF_BrunRaid" .. i]
+	for i = 1, maxGroups do
+		local header = spawnedRaidHeaders[i] or _G["oUF_BrunRaid" .. i]
 		if header then
 			if testModeActive then
 				UnregisterAttributeDriver(header, "state-visibility")
@@ -511,14 +602,15 @@ function ns.ToggleRaidTestFrames(testModeActive)
 				end
 			else
 				header:SetAttribute("showSolo", nil)
-				header:SetAttribute("showParty", nil)
+				header:SetAttribute("showParty", (raidInParty and i == 1) and true or nil)
 				header:SetAttribute("showPlayer", nil)
 				header:SetAttribute("groupFilter", tostring(i))
-				header:SetVisibility("custom [group:raid] show; hide")
+				header:SetVisibility(raidVis)
 			end
 		end
 	end
 
+	ns.ApplyRaidLayout()
 	ns.RefreshRaidTestDummyThreat()
 	ns.RefreshRaidTestDummyDebuffs()
 end
@@ -531,32 +623,56 @@ function ns.SpawnRaidFrames(self)
 	if not ns.IsRaidFramesEnabled() then return end
 
 	local rW, rH = GetRaidDims()
+	local maxGroups, perRow, gapX, gapY = GetRaidGridConfig()
+	local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
+	local sortByRole = (opts.raidSortByRole == true)
+	local raidInParty = (opts.raidInParty == true)
+	local raidVis = raidInParty and "custom [group:raid] show; [group:party] show; hide" or "custom [group:raid] show; hide"
+
 	ns.UpdateBlizzardRaidFramesVisibility()
-	local raidAnchor = ns.CreatePositionAnchor(
+	local cols = math.min(perRow, maxGroups)
+	local rows = math.max(1, math.ceil(maxGroups / perRow))
+	raidAnchorRef = ns.CreatePositionAnchor(
 		"Raid",
-		rW * 5 + 5 * 4,
-		(rH * 5 + 3 * 4) * 2 + 12,
+		cols * rW + math.max(0, cols - 1) * gapX,
+		rows * (rH * 5 + gapY * 4) + math.max(0, rows - 1) * 12,
 		ns.defaultRaidPoint
 	)
-	local rowOffset = rH * 5 + 3 * 4 + 12
 
 	self:SetActiveStyle("BrunRaid")
-	for i = 1, 8 do
-		local header = self:SpawnHeader(
-			"oUF_BrunRaid" .. i,
-			nil,
-			"showRaid", true,
-			"point", "TOP",
-			"yOffset", -3,
-			"groupFilter", tostring(i),
-			"sortMethod", "INDEX",
-			"oUF-initialConfigFunction", string.format("self:SetWidth(%d) self:SetHeight(%d)", rW, rH)
-		)
-		local col = (i - 1) % 5
-		local row = math.floor((i - 1) / 5)
-		header:SetPoint("TOPLEFT", raidAnchor, "TOPLEFT", col * (rW + 5), -row * rowOffset)
-		header:SetVisibility("custom [group:raid] show; hide")
+	for i = 1, maxGroups do
+		local header
+		if sortByRole then
+			header = self:SpawnHeader(
+				"oUF_BrunRaid" .. i,
+				nil,
+				"showRaid", true,
+				"showParty", (raidInParty and i == 1) and true or nil,
+				"point", "TOP",
+				"yOffset", -gapY,
+				"groupFilter", tostring(i),
+				"groupBy", "ASSIGNEDROLE",
+				"groupingOrder", "TANK,HEALER,DAMAGER,NONE",
+				"sortMethod", "NAME",
+				"oUF-initialConfigFunction", string.format("self:SetWidth(%d) self:SetHeight(%d)", rW, rH)
+			)
+		else
+			header = self:SpawnHeader(
+				"oUF_BrunRaid" .. i,
+				nil,
+				"showRaid", true,
+				"showParty", (raidInParty and i == 1) and true or nil,
+				"point", "TOP",
+				"yOffset", -gapY,
+				"groupFilter", tostring(i),
+				"sortMethod", "INDEX",
+				"oUF-initialConfigFunction", string.format("self:SetWidth(%d) self:SetHeight(%d)", rW, rH)
+			)
+		end
+		spawnedRaidHeaders[i] = header
+		header:SetVisibility(raidVis)
 	end
+	ns.ApplyRaidLayout()
 	self:SetActiveStyle("Brun")
 end
 
