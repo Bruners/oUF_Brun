@@ -1,15 +1,21 @@
 ## Interface: 120105, 120107, 16001
 ## Title: oUF: |cffff8000Brun|r Forever
 ## Author: Bruners
-## Version: 2.1.1
+## Version: @project-version@
 ## X-eMail: bruners@gmail.com
+## X-Curse-Project-ID: 1795110
 ## AllowLoadGameType: standard, camelot
 ## SavedVariables: oUF_BrunDB
 ## RequiredDeps: oUF
-## OptionalDeps: LibSharedMedia-3.0, SharedMedia
+## OptionalDeps: LibSharedMedia-3.0, SharedMedia, LibDBIcon-1.0, LibCustomGlow-1.0, LibSerialize, LibDeflate
 ## Notes: oUF 14.3+ layout for WoW Forever and Retail
+
+#@no-lib-strip@
+embeds.xml
+#@end-no-lib-strip@
 
 oUF_BrunTags.lua
 oUF_BrunOptions.lua
+oUF_BrunClickCast.lua
 oUF_Brun.lua
 oUF_BrunRaid.lua

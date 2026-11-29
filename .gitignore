@@ -1,3 +1,6 @@
+# Packaged / local embedded libraries
+Libs/
+
 # Release archives
 *.zip
 
