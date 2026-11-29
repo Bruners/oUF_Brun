@@ -81,50 +81,56 @@ local COMBO = "Interface\\Addons\\oUF_Brun\\textures\\pb4combo"
 
 local height, width = 35, 252			-- Default frame height and width used by several frames.
 
-local playerShowBuffs = true
-local playerShowDebuffs = true
-local playerBuffsSize = 23
-local playerDebuffSize = 23
-local playerBuffSpacing = 2
-local playerDebuffSpacing = 2
-local playerCastBar = true
+local layout = {
+	playerShowBuffs = true,
+	playerShowDebuffs = true,
+	playerBuffsSize = 23,
+	playerDebuffSize = 23,
+	playerBuffSpacing = 2,
+	playerDebuffSpacing = 2,
+	playerCastBar = true,
 
-local targetShowBuffs = true
-local targetShowDebuffs = true
-local targetBuffSize = 23
-local targetDebuffSize = 23
-local targetBuffSpacing = 2
-local targetDebuffSpacing = 2
-local targetCastBar = true
+	targetShowBuffs = true,
+	targetShowDebuffs = true,
+	targetBuffSize = 23,
+	targetDebuffSize = 23,
+	targetBuffSpacing = 2,
+	targetDebuffSpacing = 2,
+	targetCastBar = true,
 
-local targetTargetHeight = height - 10
-local targetTargetWidth = width - 85
+	targetTargetHeight = height - 10,
+	targetTargetWidth = width - 85,
 
-local petHeight, petWidth = 15, 152
-local petShowAura = true
-local petCastBar = true
+	petHeight = 15,
+	petWidth = 152,
+	petShowAura = true,
+	petCastBar = true,
 
-local focusHeight, focusWidth = 30, 200
-local focusShowBuffs = true
-local focusShowDebuffs = true
-local focusBuffSize = 20
-local focusDebuffSize = 20
-local focusBuffSpacing = 2
-local focusDebuffSpacing = 2
-local focusCastBar = true
+	focusHeight = 30,
+	focusWidth = 200,
+	focusShowBuffs = true,
+	focusShowDebuffs = true,
+	focusBuffSize = 20,
+	focusDebuffSize = 20,
+	focusBuffSpacing = 2,
+	focusDebuffSpacing = 2,
+	focusCastBar = true,
 
-local partyHeight, partyWidth = height, width - 46
-local partyShowBuffs = true
-local partyShowDebuffs = true
-local partyBuffSize = 19
-local partyDebuffSize = 19
-local partyBuffSpacing = 2
-local partyDebuffSpacing = 2
+	partyHeight = height,
+	partyWidth = width - 46,
+	partyShowBuffs = true,
+	partyShowDebuffs = true,
+	partyBuffSize = 19,
+	partyDebuffSize = 19,
+	partyBuffSpacing = 2,
+	partyDebuffSpacing = 2,
 
-local partyPetAndTargetHeight = 15
-local partyPetAndTargetWidth = 95
+	partyPetAndTargetHeight = 15,
+	partyPetAndTargetWidth = 95,
 
-local raidWidth, raidHeight = 85, 24
+	raidWidth = 85,
+	raidHeight = 24,
+}
 local RAID_FONT_SIZE = 10
 
 local MODULEGAP = 0
@@ -504,6 +510,28 @@ local function StyleAuraButton(element, button, options)
 		else
 			dispelIndicator:Hide()
 		end
+
+		local dispelGlow = button:CreateTexture(nil, "OVERLAY", nil, 5)
+		dispelGlow:SetBlendMode("ADD")
+		dispelGlow:Hide()
+		local glowOk = pcall(button.AddDispelTypeTexture, button, dispelGlow, {
+			style = preserveStyle,
+			showWhenHarmful = true,
+			customDispelColorMap = colorMap,
+		})
+		if not glowOk then
+			glowOk = pcall(button.AddDispelTypeTexture, button, dispelGlow, {
+				style = preserveStyle,
+				showWhenHarmful = true,
+			})
+		end
+		if glowOk then
+			button.DispelGlowTex = dispelGlow
+			button._brunDispelCxxManaged = true
+			if ns.TrackDispelAuraButton then
+				ns.TrackDispelAuraButton(button, elemSize)
+			end
+		end
 	end
 end
 
@@ -615,6 +643,11 @@ local function RenderTestDebuffIcons(container, count, opts)
 	if not container then return end
 	if not testModeActive or not count or count <= 0 then
 		if container._testDebuffOverlay then
+			if ns.StopDispelButtonGlow and container._testDebuffOverlay.icons then
+				for _, ic in ipairs(container._testDebuffOverlay.icons) do
+					ns.StopDispelButtonGlow(ic)
+				end
+			end
 			container._testDebuffOverlay:Hide()
 		end
 		return
@@ -709,6 +742,13 @@ local function RenderTestDebuffIcons(container, count, opts)
 		else
 			btn.ButtonOverlay:SetVertexColor(0.31, 0.45, 0.63, 1)
 		end
+		btn:Show()
+		btn._brunAuraSize = iconSize
+		if dispelClr and ns.ApplyDispelButtonGlow then
+			ns.ApplyDispelButtonGlow(btn, dispelClr[1], dispelClr[2], dispelClr[3])
+		elseif ns.StopDispelButtonGlow then
+			ns.StopDispelButtonGlow(btn)
+		end
 
 		if compact then
 			btn.Time:Hide()
@@ -748,6 +788,9 @@ local function RenderTestDebuffIcons(container, count, opts)
 	end
 
 	for i = count + 1, #overlay.icons do
+		if ns.StopDispelButtonGlow then
+			ns.StopDispelButtonGlow(overlay.icons[i])
+		end
 		overlay.icons[i]:Hide()
 	end
 	overlay:Show()
@@ -760,18 +803,18 @@ ApplyTestDebuffs = function()
 	local pSize = math.max(10, (ns.GetSize and ns.GetSize("partyAuraSize") or 19) + auraOff)
 	local pf = _G.oUF_player
 	if pf and pf.PlayerDebuffs then
-		RenderTestDebuffIcons(pf.PlayerDebuffs, playerShowDebuffs and 3 or 0, {
+		RenderTestDebuffIcons(pf.PlayerDebuffs, layout.playerShowDebuffs and 3 or 0, {
 			size = pPlayerAura,
-			spacing = playerDebuffSpacing,
+			spacing = layout.playerDebuffSpacing,
 			growthX = "LEFT",
 		})
 	end
 	local tf = _G.oUF_target
 	if tf and tf.TargetDebuffs then
-		local tCount = (tf:IsShown() and targetShowDebuffs) and 4 or 0
+		local tCount = (tf:IsShown() and layout.targetShowDebuffs) and 4 or 0
 		RenderTestDebuffIcons(tf.TargetDebuffs, tCount, {
 			size = pTargetAura,
-			spacing = targetDebuffSpacing,
+			spacing = layout.targetDebuffSpacing,
 			growthX = "RIGHT",
 			isTarget = true,
 		})
@@ -780,7 +823,7 @@ ApplyTestDebuffs = function()
 	if petFrame and petFrame.PetDebuffs then
 		local showPetDebuffs = (ns.GetOptionsDB().petShowDebuffs == true)
 		RenderTestDebuffIcons(petFrame.PetDebuffs, (petFrame:IsShown() and showPetDebuffs) and 2 or 0, {
-			size = math.max(12, petHeight),
+			size = math.max(12, layout.petHeight),
 			spacing = 2,
 			growthX = "RIGHT",
 		})
@@ -792,9 +835,9 @@ ApplyTestDebuffs = function()
 	for i = 1, 4 do
 		local pFrame = _G["oUF_Party" .. i]
 		if pFrame and pFrame.PartyDebuffs then
-			RenderTestDebuffIcons(pFrame.PartyDebuffs, partyShowDebuffs and partyCounts[i] or 0, {
+			RenderTestDebuffIcons(pFrame.PartyDebuffs, layout.partyShowDebuffs and partyCounts[i] or 0, {
 				size = pSize,
-				spacing = partyDebuffSpacing,
+				spacing = layout.partyDebuffSpacing,
 				growthX = "RIGHT",
 			})
 		end
@@ -835,6 +878,11 @@ local function UpdateCastbarColor(element, _, _, notInterruptible)
 		if tex and tex.SetVertexColorFromBoolean then
 			tex:SetVertexColorFromBoolean(notInterruptible, castShieldColor, castNormalColor)
 		end
+		if not element.isFriendlyUnitCastbar and ns.UpdateCastbarInterruptGlow then
+			ns.UpdateCastbarInterruptGlow(element, notInterruptible)
+		elseif ns.StopCastbarInterruptGlow then
+			ns.StopCastbarInterruptGlow(element)
+		end
 	end
 end
 
@@ -856,6 +904,9 @@ local function PostCastStart(element, unit, spellID, notInterruptible)
 end
 
 local function PostCastFail(element)
+	if ns.StopCastbarInterruptGlow then
+		ns.StopCastbarInterruptGlow(element)
+	end
 	local tex = element:GetStatusBarTexture()
 	if tex then
 		tex:SetVertexColor(castFailedColor:GetRGB())
@@ -905,13 +956,15 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cb:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, yOffset)
 	ApplyBackdrop(cb)
 	cb:SetToplevel(true)
-	cb:SetStatusBarTexture(TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(cb) end
+	cb:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("castbar") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(cb, "castbar") end
 	cb:SetStatusBarColor(castNormalColor:GetRGB())
 	cb:SetHeight(14)
 	cb.smoothing = smoothInterpolation
 	cb.timeToHold = 0.5
 	cb.isPlayerCastbar = isPlayer
+	local unit = self.__unit or ""
+	cb.isFriendlyUnitCastbar = (isPlayer == true) or (unit == "pet") or (type(unit) == "string" and unit:match("^party") ~= nil)
 
 	local cbsp = cb:CreateTexture(nil, "OVERLAY")
 	cbsp:SetSize(10, 30)
@@ -922,14 +975,14 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 
 	if isPlayer then
 		local safezone = cb:CreateTexture(nil, "BORDER")
-		safezone:SetTexture(TEXTURE)
-		if ns.TrackBarTexture then ns.TrackBarTexture(safezone) end
+		safezone:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("castbar") or TEXTURE)
+		if ns.TrackBarTexture then ns.TrackBarTexture(safezone, "castbar") end
 		safezone:SetVertexColor(0.85, 0.15, 0.15, 0.65)
 		cb.SafeZone = safezone
 
 		local latency = cb:CreateFontString(nil, "OVERLAY")
-		latency:SetFont(FONT, math.max(8, SMALL_FONT_SIZE - 3), "OUTLINE")
-		if ns.TrackFontString then ns.TrackFontString(latency, math.max(8, SMALL_FONT_SIZE - 3)) end
+		latency:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, math.max(8, SMALL_FONT_SIZE - 3), "OUTLINE")
+		if ns.TrackFontString then ns.TrackFontString(latency, math.max(8, SMALL_FONT_SIZE - 3), "castbar") end
 		latency:SetPoint("BOTTOMRIGHT", safezone, "BOTTOMRIGHT", -1, 0)
 		latency:SetTextColor(0.8, 0.8, 0.8, 0.85)
 		cb.Latency = latency
@@ -940,8 +993,8 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbtime:SetTextColor(1, 1, 1)
 	cbtime:SetJustifyH("RIGHT")
 	cbtime:SetShadowOffset(1, -1)
-	cbtime:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbtime, SMALL_FONT_SIZE) end
+	cbtime:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbtime, SMALL_FONT_SIZE, "castbar") end
 	if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding and castTimeFormatter and Enum.DurationTextBindingProperty then
 		cbtime.binding = C_DurationUtil.CreateDurationTextBinding()
 		cbtime.binding:SetTextFormat("{} / {}", {
@@ -956,8 +1009,8 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbdelay:SetTextColor(1, 0.35, 0.35)
 	cbdelay:SetJustifyH("RIGHT")
 	cbdelay:SetShadowOffset(1, -1)
-	cbdelay:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbdelay, SMALL_FONT_SIZE) end
+	cbdelay:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbdelay, SMALL_FONT_SIZE, "castbar") end
 	cb.Delay = cbdelay
 
 	local cbtext = cb:CreateFontString(nil, "OVERLAY")
@@ -967,8 +1020,8 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbtext:SetTextColor(1, 1, 1)
 	cbtext:SetShadowOffset(1, -1)
 	cbtext:SetJustifyH("LEFT")
-	cbtext:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbtext, SMALL_FONT_SIZE) end
+	cbtext:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbtext, SMALL_FONT_SIZE, "castbar") end
 	cb.Text = cbtext
 
 	local cbicon = cb:CreateTexture(nil, "OVERLAY")
@@ -981,6 +1034,16 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cb.PostCastInterruptible = UpdateCastbarColor
 	cb.PostCastFail = PostCastFail
 	cb.PostCastInterrupted = PostCastInterrupted
+	cb.PostCastStop = function(el)
+		if ns.StopCastbarInterruptGlow then
+			ns.StopCastbarInterruptGlow(el)
+		end
+	end
+	cb:HookScript("OnHide", function(el)
+		if ns.StopCastbarInterruptGlow then
+			ns.StopCastbarInterruptGlow(el)
+		end
+	end)
 
 	self.Castbar = cb
 end
@@ -990,8 +1053,8 @@ local function CreatePredictionBar(hp, anchorTexture, r, g, b, a, reverse)
 	bar:SetPoint("TOP")
 	bar:SetPoint("BOTTOM")
 	bar:SetPoint(reverse and "RIGHT" or "LEFT", anchorTexture, "RIGHT")
-	bar:SetStatusBarTexture(TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(bar) end
+	bar:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(bar, "health") end
 	bar:SetStatusBarColor(r, g, b, a)
 	if reverse then
 		bar:SetReverseFill(true)
@@ -1039,8 +1102,8 @@ local function CreateHealthPrediction(self)
 		local tempLoss = CreateFrame("StatusBar", nil, hp)
 		tempLoss:SetAllPoints(hp)
 		tempLoss:SetReverseFill(true)
-		tempLoss:SetStatusBarTexture(TEXTURE)
-		if ns.TrackStatusBar then ns.TrackStatusBar(tempLoss) end
+		tempLoss:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+		if ns.TrackStatusBar then ns.TrackStatusBar(tempLoss, "health") end
 		tempLoss:SetStatusBarColor(0.6, 0.15, 0.15, 0.75)
 		hp.TempLoss = tempLoss
 	end
@@ -1052,8 +1115,8 @@ local function CreateCostPrediction(bar, barWidth)
 	cost:SetPoint("TOP")
 	cost:SetPoint("BOTTOM")
 	cost:SetPoint("RIGHT", bar:GetStatusBarTexture(), "RIGHT")
-	cost:SetStatusBarTexture(TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(cost) end
+	cost:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(cost, "power") end
 	cost:SetStatusBarColor(1, 1, 1, 0.45)
 	cost:SetWidth(barWidth)
 	bar.CostPrediction = cost
@@ -1207,6 +1270,9 @@ end
 local TEST_THREAT_STATUS_BY_FRAME = {
 	oUF_player = 3,
 	oUF_Party1 = 3,
+	oUF_PartyPet1 = 3,
+	oUF_PartyPet2 = 2,
+	oUF_PartyPet3 = 1,
 	oUF_BrunRaid1UnitButton1 = 3,
 	oUF_Party2 = 2,
 	oUF_target = 2,
@@ -1237,7 +1303,32 @@ local function PostUpdateThreat(element, _, status, color)
 		end
 	end
 
-	if not enableThreatHighlight or not status or issecretvalue(status) or status <= 0 then
+	local isPartyPet = frame._isPartyPet
+	if isPartyPet == nil then
+		local fn = frame.GetName and frame:GetName() or ""
+		isPartyPet = (frame.__unit and frame.__unit:match("^partypet") ~= nil) or (fn:match("^oUF_PartyPet%d+$") ~= nil)
+		frame._isPartyPet = isPartyPet
+	end
+	if isPartyPet and ns.GetOptionsDB and ns.GetOptionsDB().partyPetShowThreat ~= true then
+		status = 0
+	end
+
+	local style = threatStyle or "backdrop"
+	local off = not enableThreatHighlight or not status or issecretvalue(status) or status <= 0
+	local effectiveStatus = off and 0 or status
+	local threatBarShown = (frame.ThreatBar and frame.ThreatBar:IsShown()) and true or false
+	if not color
+		and frame._brunThreatEnabled == enableThreatHighlight
+		and frame._brunThreatStatus == effectiveStatus
+		and (off or (frame._brunThreatStyle == style and frame._brunThreatBarShown == threatBarShown)) then
+		return
+	end
+	frame._brunThreatEnabled = enableThreatHighlight
+	frame._brunThreatStatus = effectiveStatus
+	frame._brunThreatStyle = style
+	frame._brunThreatBarShown = threatBarShown
+
+	if off then
 		if frame.SetBackdropColor then
 			frame:SetBackdropColor(0, 0, 0, 0.9)
 		end
@@ -1249,7 +1340,6 @@ local function PostUpdateThreat(element, _, status, color)
 	end
 
 	local r, g, b = GetThreatRGB(status, color)
-	local style = threatStyle or "backdrop"
 
 	if frame.SetBackdropColor then
 		if style == "tint" then
@@ -1270,7 +1360,7 @@ local function PostUpdateThreat(element, _, status, color)
 		frame.ThreatBorder:Hide()
 	end
 
-	if style == "pixel" or style == "autocast" then
+	if style == "pixel" or style == "autocast" or style == "button" or style == "proc" or style == "pixelbadge" or style == "autocastbadge" then
 		if ns.StartThreatCustomGlow then
 			ns.StartThreatCustomGlow(frame, style, r, g, b)
 		end
@@ -1286,7 +1376,7 @@ local function PostUpdateThreat(element, _, status, color)
 		frame.ThreatGlow:Hide()
 	end
 
-	if style == "badge" or style == "both" then
+	if style == "badge" or style == "both" or style == "pixelbadge" or style == "autocastbadge" then
 		local badge = EnsureThreatBadge(frame)
 		if badge.SetBackdropBorderColor then
 			badge:SetBackdropBorderColor(r, g, b, 1)
@@ -1316,9 +1406,6 @@ local function UpdateTargetThreat(watcher)
 	if not threatBar then return end
 
 	if testModeActive then
-		if ApplyTestDebuffs then
-			ApplyTestDebuffs()
-		end
 		if not showTargetThreat or not (_G.oUF_target and _G.oUF_target:IsShown()) then
 			threatBar:Hide()
 			return
@@ -1477,12 +1564,16 @@ do
 		local startAlpha = frame:GetAlpha()
 		if startAlpha == endAlpha then return end
 
-		fadeFrames[frame] = {
-			timer = 0,
-			duration = duration,
-			startAlpha = startAlpha,
-			endAlpha = endAlpha,
-		}
+		local info = frame._brunFade
+		if not info then
+			info = {}
+			frame._brunFade = info
+		end
+		info.timer = 0
+		info.duration = duration
+		info.startAlpha = startAlpha
+		info.endAlpha = endAlpha
+		fadeFrames[frame] = info
 		fadeManager:SetScript("OnUpdate", FadeOnUpdate)
 	end
 
@@ -1583,6 +1674,10 @@ local function ApplyHealthColors()
 		end
 	end
 
+	if ns.InvalidateClassTagCache then
+		ns.InvalidateClassTagCache()
+	end
+
 	if oUF and oUF.objects then
 		for _, obj in ipairs(oUF.objects) do
 			if obj.Health then
@@ -1611,6 +1706,7 @@ local function ApplyThreatSettings()
 	end
 	if oUF and oUF.objects then
 		for _, obj in ipairs(oUF.objects) do
+			obj._brunThreatStatus = nil
 			if not enableThreatHighlight then
 				if obj.SetBackdropColor then obj:SetBackdropColor(0, 0, 0, 0.9) end
 				if obj.ThreatBorder then obj.ThreatBorder:Hide() end
@@ -1620,6 +1716,9 @@ local function ApplyThreatSettings()
 			end
 			if obj.ThreatIndicator and obj.ThreatIndicator.ForceUpdate then
 				obj.ThreatIndicator:ForceUpdate()
+			end
+			if testModeActive and obj._brunThreatStatus == nil and obj.ThreatIndicator and GetTestThreatStatus(obj) ~= nil then
+				PostUpdateThreat(obj.ThreatIndicator, "ForceUpdate", nil, nil)
 			end
 		end
 	end
@@ -1653,11 +1752,11 @@ local function ApplyPartySpacing()
 		return
 	end
 	pendingPartySpacingUpdate = false
-	local partyGroupHeight = partyHeight * 4 + partySpacing * 3
+	local partyGroupHeight = layout.partyHeight * 4 + partySpacing * 3
 	if partyAnchorRef then
-		partyAnchorRef:SetSize(partyWidth, partyGroupHeight)
+		partyAnchorRef:SetSize(layout.partyWidth, partyGroupHeight)
 	end
-	partyGroupRef:SetSize(partyWidth, partyGroupHeight)
+	partyGroupRef:SetSize(layout.partyWidth, partyGroupHeight)
 	local prevParty
 	for i = 1, 4 do
 		local pf = _G["oUF_Party" .. i]
@@ -1700,9 +1799,9 @@ do
 		local pos = ns.GetPartyDebuffPosition and ns.GetPartyDebuffPosition() or "right"
 		local petPos = ns.GetPartyPetPosition and ns.GetPartyPetPosition() or "below"
 		local petGap = ns.GetPartyPetSpacing and ns.GetPartyPetSpacing() or 4
-		local petH = ns.GetSize and ns.GetSize("partyPetHeight") or partyPetAndTargetHeight
-		local size = sizeOverride or partyDebuffSize
-		local yOff = math.max(0, math.floor((partyHeight - size) / 2))
+		local petH = ns.GetSize and ns.GetSize("partyPetHeight") or layout.partyPetAndTargetHeight
+		local size = sizeOverride or layout.partyDebuffSize
+		local yOff = math.max(0, math.floor((layout.partyHeight - size) / 2))
 		for i = 1, 4 do
 			local pFrame = _G["oUF_Party" .. i]
 			if pFrame and pFrame.PartyDebuffs then
@@ -1711,7 +1810,7 @@ do
 					local baseOffset = pFrame.Castbar and 16 or 0
 					local y = pFrame.Castbar and -18 or -4
 					if pFrame.PartyPet and petPos == "below" then
-						y = -(baseOffset + petGap + petH + 4)
+						y = -(baseOffset + math.max(0, petGap) + petH + 4)
 					end
 					pFrame.PartyDebuffs:SetPoint("TOPLEFT", pFrame, "BOTTOMLEFT", 0, y)
 				else
@@ -1745,34 +1844,63 @@ do
 		local petPos = ns.GetPartyPetPosition and ns.GetPartyPetPosition() or "below"
 		local debuffPos = ns.GetPartyDebuffPosition and ns.GetPartyDebuffPosition() or "right"
 		local petGap = ns.GetPartyPetSpacing and ns.GetPartyPetSpacing() or 4
-		local petH = ns.GetSize and ns.GetSize("partyPetHeight") or partyPetAndTargetHeight
-		local yCenter = math.max(0, math.floor((partyHeight - petH) / 2))
+		local petOff = ns.GetPartyPetOffset and ns.GetPartyPetOffset() or 0
+		local petW = ns.GetSize and ns.GetSize("partyPetWidth") or layout.partyPetAndTargetWidth
+		local petH = ns.GetSize and ns.GetSize("partyPetHeight") or layout.partyPetAndTargetHeight
+		local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
+		local showPetName = (opts.partyPetShowName ~= false)
+		local showPetHealth = (opts.partyPetShowHealth ~= false)
+		local yCenter = math.max(0, math.floor((layout.partyHeight - petH) / 2))
 		for i = 1, 4 do
 			local pFrame = _G["oUF_Party" .. i]
 			local petFrame = pFrame and (pFrame.PartyPet or _G["oUF_PartyPet" .. i])
 			if petFrame then
+				petFrame:SetSize(petW, petH)
+				if petFrame.Health then
+					petFrame.Health:SetHeight(petH)
+					if petFrame.Health.value then
+						petFrame.Health.value:SetShown(showPetHealth)
+					end
+				end
+				if petFrame.Name then
+					petFrame.Name:SetShown(showPetName)
+					petFrame.Name:ClearAllPoints()
+					petFrame.Name:SetPoint("LEFT", 2, 0)
+					if showPetHealth and petFrame.Health and petFrame.Health.value then
+						petFrame.Name:SetPoint("RIGHT", petFrame.Health.value, "LEFT", -4, 0)
+					elseif petFrame.Health then
+						petFrame.Name:SetPoint("RIGHT", petFrame.Health, "RIGHT", -2, 0)
+					end
+				end
+				if showPetHealth and petFrame.UpdateTags then
+					petFrame:UpdateTags()
+				end
 				petFrame:ClearAllPoints()
 				if petPos == "left" then
 					local anchorFrame = pFrame.PortraitHolder or pFrame
-					petFrame:SetPoint("TOPRIGHT", anchorFrame, "TOPLEFT", -petGap, -yCenter)
+					petFrame:SetPoint("TOPRIGHT", anchorFrame, "TOPLEFT", -petGap, -yCenter + petOff)
 				elseif petPos == "right" then
 					if pFrame.PartyDebuffs and debuffPos == "right" then
-						petFrame:SetPoint("BOTTOMLEFT", pFrame, "BOTTOMRIGHT", petGap, 0)
+						petFrame:SetPoint("BOTTOMLEFT", pFrame, "BOTTOMRIGHT", petGap, petOff)
 					else
-						petFrame:SetPoint("TOPLEFT", pFrame, "TOPRIGHT", petGap, -yCenter)
+						petFrame:SetPoint("TOPLEFT", pFrame, "TOPRIGHT", petGap, -yCenter + petOff)
 					end
 				else
 					local baseOffset = pFrame.Castbar and 16 or 0
-					petFrame:SetPoint("TOPLEFT", pFrame, "BOTTOMLEFT", 0, -(baseOffset + petGap))
+					petFrame:SetPoint("TOPLEFT", pFrame, "BOTTOMLEFT", petOff, -(baseOffset + petGap))
 				end
 			end
 			local ptFrame = pFrame and (pFrame.PartyTarget or _G["oUF_PartyTarget" .. i])
 			if ptFrame then
+				ptFrame:SetSize(petW, petH)
+				if ptFrame.Health then
+					ptFrame.Health:SetHeight(petH)
+				end
 				ptFrame:ClearAllPoints()
 				if petFrame and petPos == "right" then
 					ptFrame:SetPoint("LEFT", petFrame, "RIGHT", 6, 0)
 				elseif pFrame.PartyDebuffs and debuffPos == "right" then
-					ptFrame:SetPoint("BOTTOMLEFT", pFrame, "BOTTOMRIGHT", petGap, 0)
+					ptFrame:SetPoint("BOTTOMLEFT", pFrame, "BOTTOMRIGHT", math.max(0, petGap), 0)
 				else
 					ptFrame:SetPoint("TOPLEFT", pFrame, "TOPRIGHT", 8, -yCenter)
 				end
@@ -1809,8 +1937,8 @@ do
 			return
 		end
 		pendingArenaUpdate = false
-		local aW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
-		local aH = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
+		local aW = ns.GetSize and ns.GetSize("arenaWidth") or layout.partyWidth
+		local aH = ns.GetSize and ns.GetSize("arenaHeight") or layout.partyHeight
 		arenaAnchorRef:SetSize(aW, 5 * aH + 4 * spacing)
 		local prevArena
 		for i = 1, 5 do
@@ -1852,8 +1980,8 @@ local function ApplyBossSpacing()
 		return
 	end
 	pendingBossSpacingUpdate = false
-	local bW = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
-	local bH = ns.GetSize and ns.GetSize("bossHeight") or partyHeight
+	local bW = ns.GetSize and ns.GetSize("bossWidth") or layout.partyWidth
+	local bH = ns.GetSize and ns.GetSize("bossHeight") or layout.partyHeight
 	local bossGroupHeight = MAX_BOSS_FRAMES * bH + (MAX_BOSS_FRAMES - 1) * bossSpacing
 	bossAnchorRef:SetSize(bW, bossGroupHeight)
 	local prevBoss
@@ -1930,6 +2058,7 @@ do
 		ns.shortRaceNames = shortRaceNames
 		ns.showPlayerClass = (opts.showPlayerClass == true)
 		ns.colorPlayerClass = (opts.colorPlayerClass ~= false)
+		if ns.InvalidateClassTagCache then ns.InvalidateClassTagCache() end
 		ns.friendlyLevelUseDifficulty = (opts.friendlyLevelUseDifficulty == true)
 		local lvlHex = type(opts.friendlyLevelColor) == "string" and opts.friendlyLevelColor:gsub("^#", ""):lower() or ""
 		if not lvlHex:match("^%x%x%x%x%x%x$") then lvlHex = "ffff00" end
@@ -1937,7 +2066,8 @@ do
 		desaturateOtherDebuffs = opts.desaturateOtherDebuffs
 		enableHealthPrediction = opts.enableHealthPrediction
 		enableThreatHighlight = (opts.enableThreatHighlight ~= false)
-		threatStyle = (opts.threatStyle == "glow" or opts.threatStyle == "tint" or opts.threatStyle == "badge" or opts.threatStyle == "both" or opts.threatStyle == "pixel" or opts.threatStyle == "autocast") and opts.threatStyle or "backdrop"
+		local ts = opts.threatStyle
+		threatStyle = (ts == "glow" or ts == "tint" or ts == "badge" or ts == "both" or ts == "pixel" or ts == "autocast" or ts == "button" or ts == "proc" or ts == "pixelbadge" or ts == "autocastbadge") and ts or "backdrop"
 		showTargetThreat = (opts.showTargetThreat == true)
 		targetThreatRawPct = (opts.targetThreatRawPct == true)
 		hideSelfInfo = opts.hideSelfInfo
@@ -1961,32 +2091,32 @@ do
 	end
 
 	local function SyncAuraCastOptions(opts)
-		playerCastBar = opts.playerCastBar
-		targetCastBar = opts.targetCastBar
-		focusCastBar = opts.focusCastBar
-		petCastBar = (opts.petCastBar ~= false)
-		playerShowBuffs = (opts.playerShowBuffs ~= false)
-		playerShowDebuffs = opts.playerShowDebuffs
-		targetShowBuffs = opts.targetShowBuffs
-		targetShowDebuffs = opts.targetShowDebuffs
-		focusShowBuffs = opts.focusShowBuffs
-		focusShowDebuffs = opts.focusShowDebuffs
-		partyShowBuffs = opts.partyShowBuffs
-		partyShowDebuffs = opts.partyShowDebuffs
-		petShowAura = (opts.petShowAura ~= false)
+		layout.playerCastBar = opts.playerCastBar
+		layout.targetCastBar = opts.targetCastBar
+		layout.focusCastBar = opts.focusCastBar
+		layout.petCastBar = (opts.petCastBar ~= false)
+		layout.playerShowBuffs = (opts.playerShowBuffs ~= false)
+		layout.playerShowDebuffs = opts.playerShowDebuffs
+		layout.targetShowBuffs = opts.targetShowBuffs
+		layout.targetShowDebuffs = opts.targetShowDebuffs
+		layout.focusShowBuffs = opts.focusShowBuffs
+		layout.focusShowDebuffs = opts.focusShowDebuffs
+		layout.partyShowBuffs = opts.partyShowBuffs
+		layout.partyShowDebuffs = opts.partyShowDebuffs
+		layout.petShowAura = (opts.petShowAura ~= false)
 		local auraOff = ns.GetAuraSizeOffset and ns.GetAuraSizeOffset() or 0
 		local pAuraBase = ns.GetSize and ns.GetSize("playerAuraSize") or 23
 		local tAuraBase = ns.GetSize and ns.GetSize("targetAuraSize") or 23
 		local fAuraBase = ns.GetSize and ns.GetSize("focusAuraSize") or 20
 		local gAuraBase = ns.GetSize and ns.GetSize("partyAuraSize") or 19
-		playerBuffsSize = math.max(10, pAuraBase + auraOff)
-		playerDebuffSize = math.max(10, pAuraBase + auraOff)
-		targetBuffSize = math.max(10, tAuraBase + auraOff)
-		targetDebuffSize = math.max(10, tAuraBase + auraOff)
-		focusBuffSize = math.max(10, fAuraBase + auraOff)
-		focusDebuffSize = math.max(10, fAuraBase + auraOff)
-		partyBuffSize = math.max(10, gAuraBase + auraOff)
-		partyDebuffSize = math.max(10, gAuraBase + auraOff)
+		layout.playerBuffsSize = math.max(10, pAuraBase + auraOff)
+		layout.playerDebuffSize = math.max(10, pAuraBase + auraOff)
+		layout.targetBuffSize = math.max(10, tAuraBase + auraOff)
+		layout.targetDebuffSize = math.max(10, tAuraBase + auraOff)
+		layout.focusBuffSize = math.max(10, fAuraBase + auraOff)
+		layout.focusDebuffSize = math.max(10, fAuraBase + auraOff)
+		layout.partyBuffSize = math.max(10, gAuraBase + auraOff)
+		layout.partyDebuffSize = math.max(10, gAuraBase + auraOff)
 		highlightExpiringAuras = (opts.highlightExpiringAuras ~= false) and (opts.enlargeLowDurationBuffs ~= false)
 		highlightDispellableDebuffs = (opts.highlightDispellableDebuffs ~= false)
 	end
@@ -1995,18 +2125,18 @@ do
 		if not ns.GetSize then return end
 		width = ns.GetSize("playerWidth")
 		height = ns.GetSize("playerHeight")
-		partyWidth = ns.GetSize("partyWidth")
-		partyHeight = ns.GetSize("partyHeight")
-		focusWidth = ns.GetSize("focusWidth")
-		focusHeight = ns.GetSize("focusHeight")
-		targetTargetWidth = ns.GetSize("totWidth")
-		targetTargetHeight = ns.GetSize("totHeight")
-		petWidth = ns.GetSize("petWidth")
-		petHeight = ns.GetSize("petHeight")
-		raidWidth = ns.GetSize("raidWidth")
-		raidHeight = ns.GetSize("raidHeight")
-		ns.raidWidth = raidWidth
-		ns.raidHeight = raidHeight
+		layout.partyWidth = ns.GetSize("partyWidth")
+		layout.partyHeight = ns.GetSize("partyHeight")
+		layout.focusWidth = ns.GetSize("focusWidth")
+		layout.focusHeight = ns.GetSize("focusHeight")
+		layout.targetTargetWidth = ns.GetSize("totWidth")
+		layout.targetTargetHeight = ns.GetSize("totHeight")
+		layout.petWidth = ns.GetSize("petWidth")
+		layout.petHeight = ns.GetSize("petHeight")
+		layout.raidWidth = ns.GetSize("raidWidth")
+		layout.raidHeight = ns.GetSize("raidHeight")
+		ns.raidWidth = layout.raidWidth
+		ns.raidHeight = layout.raidHeight
 	end
 
 	ApplySavedOptions = function()
@@ -2048,6 +2178,9 @@ do
 		ApplyRangeAlpha()
 		ApplySmoothBars()
 		ApplyTestDebuffs()
+		if ns.RefreshAllDispelGlows then ns.RefreshAllDispelGlows() end
+		if ns.RefreshAllCastbarGlows then ns.RefreshAllCastbarGlows() end
+		if testModeActive and ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
 		TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE
 		FONT = ns.GetFontPath and ns.GetFontPath() or FONT
 		if ns.ApplyMedia then
@@ -2180,7 +2313,7 @@ ns.ApplyProfilePositions = function()
 	end
 end
 
-local function ApplyTestCastbars()
+function ns.ApplyTestCastbars()
 	local castFrames = {
 		"oUF_player", "oUF_target", "oUF_Focus", "oUF_Pet",
 		"oUF_Party1", "oUF_Party2", "oUF_Party3", "oUF_Party4",
@@ -2209,11 +2342,19 @@ local function ApplyTestCastbars()
 					if cb.Icon then cb.Icon:SetTexture(136243) end
 					cb._brunTestPreview = true
 					cb:Show()
+					if not cb.isPlayerCastbar and not cb.isFriendlyUnitCastbar and ns.UpdateCastbarInterruptGlow then
+						ns.UpdateCastbarInterruptGlow(cb, false)
+					elseif ns.StopCastbarInterruptGlow then
+						ns.StopCastbarInterruptGlow(cb)
+					end
 				end
 			elseif cb._brunTestPreview then
 				cb._brunTestPreview = nil
 				if cb.Text then cb.Text:SetText("") end
 				if cb.Time then cb.Time:SetText("") end
+				if ns.StopCastbarInterruptGlow then
+					ns.StopCastbarInterruptGlow(cb)
+				end
 				cb:Hide()
 			end
 		end
@@ -2296,7 +2437,7 @@ local function ToggleTestFrames(forceOff)
 
 	ApplyThreatSettings()
 	ApplyTestDebuffs()
-	ApplyTestCastbars()
+	if ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
 
 	if ns.UpdateTestBtnState then
 		ns.UpdateTestBtnState()
@@ -2574,8 +2715,8 @@ local UnitSpecific = {
 
 		local altPower = CreateFrame("StatusBar", nil, self)
 		altPower:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 28)
-		altPower:SetStatusBarTexture(TEXTURE)
-		if ns.TrackStatusBar then ns.TrackStatusBar(altPower) end
+		altPower:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+		if ns.TrackStatusBar then ns.TrackStatusBar(altPower, "power") end
 		altPower:SetSize(width, 9)
 		ApplyBackdrop(altPower)
 		altPower:EnableMouse(true)
@@ -2584,15 +2725,15 @@ local UnitSpecific = {
 
 		local altBg = altPower:CreateTexture(nil, "BORDER")
 		altBg:SetAllPoints()
-		altBg:SetTexture(TEXTURE)
-		if ns.TrackBarTexture then ns.TrackBarTexture(altBg) end
+		altBg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+		if ns.TrackBarTexture then ns.TrackBarTexture(altBg, "power") end
 		altBg:SetAlpha(0.3)
 		altPower.bg = altBg
 		altPower.PostUpdateColor = PostUpdateBarColor
 
 		local altText = altPower:CreateFontString(nil, "OVERLAY")
-		altText:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		if ns.TrackFontString then ns.TrackFontString(altText, SMALL_FONT_SIZE) end
+		altText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+		if ns.TrackFontString then ns.TrackFontString(altText, SMALL_FONT_SIZE, "power") end
 		altText:SetPoint("CENTER")
 		altText:SetTextColor(1, 1, 1)
 		altPower.Text = altText
@@ -2663,8 +2804,8 @@ local UnitSpecific = {
 			or playerClass == "DRUID" or playerClass == "PRIEST" or playerClass == "SHAMAN" or playerClass == "MONK" or playerClass == "EVOKER" then
 			local addPower = CreateFrame("StatusBar", nil, self)
 			addPower:SetPoint("TOPLEFT", pp, "BOTTOMLEFT", 0, -3)
-			addPower:SetStatusBarTexture(TEXTURE)
-			if ns.TrackStatusBar then ns.TrackStatusBar(addPower) end
+			addPower:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+			if ns.TrackStatusBar then ns.TrackStatusBar(addPower, "power") end
 			addPower:SetSize(width, 7)
 			ApplyBackdrop(addPower)
 			addPower:SetAlpha(0.85)
@@ -2675,8 +2816,8 @@ local UnitSpecific = {
 
 			local addBg = addPower:CreateTexture(nil, "BORDER")
 			addBg:SetAllPoints()
-			addBg:SetTexture(TEXTURE)
-			if ns.TrackBarTexture then ns.TrackBarTexture(addBg) end
+			addBg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+			if ns.TrackBarTexture then ns.TrackBarTexture(addBg, "power") end
 			addBg:SetAlpha(0.3)
 			addPower.bg = addBg
 			addPower.PostUpdateColor = PostUpdateBarColor
@@ -2691,8 +2832,8 @@ local UnitSpecific = {
 			end
 
 			local addText = addPower:CreateFontString(nil, "OVERLAY")
-			addText:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-			if ns.TrackFontString then ns.TrackFontString(addText, SMALL_FONT_SIZE) end
+			addText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+			if ns.TrackFontString then ns.TrackFontString(addText, SMALL_FONT_SIZE, "power") end
 			addText:SetPoint("CENTER")
 			addText:SetTextColor(1, 1, 1)
 			addPower.Text = addText
@@ -2721,23 +2862,23 @@ local UnitSpecific = {
 		if enableClassPower and playerClass == "MONK" then
 			local stagger = CreateFrame("StatusBar", nil, self)
 			stagger:SetPoint("TOPLEFT", pp, "BOTTOMLEFT", 0, -3)
-			stagger:SetStatusBarTexture(TEXTURE)
-			if ns.TrackStatusBar then ns.TrackStatusBar(stagger) end
+			stagger:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+			if ns.TrackStatusBar then ns.TrackStatusBar(stagger, "power") end
 			stagger:SetSize(width, 7)
 			ApplyBackdrop(stagger)
 			stagger.smoothing = smoothInterpolation
 
 			local staggerBg = stagger:CreateTexture(nil, "BORDER")
 			staggerBg:SetAllPoints()
-			staggerBg:SetTexture(TEXTURE)
-			if ns.TrackBarTexture then ns.TrackBarTexture(staggerBg) end
+			staggerBg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+			if ns.TrackBarTexture then ns.TrackBarTexture(staggerBg, "power") end
 			staggerBg:SetAlpha(0.3)
 			stagger.bg = staggerBg
 			stagger.PostUpdateColor = PostUpdateBarColor
 
 			local staggerText = stagger:CreateFontString(nil, "OVERLAY")
-			staggerText:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-			if ns.TrackFontString then ns.TrackFontString(staggerText, SMALL_FONT_SIZE) end
+			staggerText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+			if ns.TrackFontString then ns.TrackFontString(staggerText, SMALL_FONT_SIZE, "power") end
 			staggerText:SetPoint("CENTER")
 			staggerText:SetTextColor(1, 1, 1)
 			stagger.Text = staggerText
@@ -2857,20 +2998,20 @@ local UnitSpecific = {
 			self.RestingIndicator = resting
 		end
 
-		if playerShowBuffs then
-			local buffs = CreateAuraWidget(self, "HELPFUL", width, playerBuffsSize, playerBuffSpacing, "LEFT", "UP")
+		if layout.playerShowBuffs then
+			local buffs = CreateAuraWidget(self, "HELPFUL", width, layout.playerBuffsSize, layout.playerBuffSpacing, "LEFT", "UP")
 			buffs:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", 0, 4)
 		end
-		if playerShowDebuffs then
-			local debuffs = CreateAuraWidget(self, "HARMFUL", width, playerDebuffSize, playerDebuffSpacing, "LEFT", "DOWN")
+		if layout.playerShowDebuffs then
+			local debuffs = CreateAuraWidget(self, "HARMFUL", width, layout.playerDebuffSize, layout.playerDebuffSpacing, "LEFT", "DOWN")
 			debuffs:SetPoint("TOPLEFT", pp, "BOTTOMLEFT", 0, -EXPREPBARGAP - MODULEGAP + 2)
 			debuffs:SetPoint("TOPRIGHT", pp, "BOTTOMRIGHT", 0, -EXPREPBARGAP - MODULEGAP + 2)
 			self.PlayerDebuffs = debuffs
 		end
-		if playerCastBar then
+		if layout.playerCastBar then
 			CreateCastbar(self, pp, -2 - MODULEGAP, true)
 		end
-		CreatePrivateAuras(self, 20, "BOTTOMRIGHT", hp, "TOPRIGHT", 0, playerShowBuffs and 30 or 4, "LEFT")
+		CreatePrivateAuras(self, 20, "BOTTOMRIGHT", hp, "TOPRIGHT", 0, layout.playerShowBuffs and 30 or 4, "LEFT")
 		CreateTotemBar(self)
 		CreateSwingBars(self)
 		if showPortraits then
@@ -2883,19 +3024,19 @@ local UnitSpecific = {
 		self.fade = enableFader
 		self.Health.colorHappiness = true
 
-		if petShowAura then
-			local auras = CreateAuraWidget(self, "HELPFUL", petWidth, petHeight, 2, "LEFT", "DOWN")
+		if layout.petShowAura then
+			local auras = CreateAuraWidget(self, "HELPFUL", layout.petWidth, layout.petHeight, 2, "LEFT", "DOWN")
 			auras:SetPoint("TOPRIGHT", self, "TOPLEFT", -3, 0)
 		end
 
-		if petCastBar then
+		if layout.petCastBar then
 			CreateCastbar(self, self.Power or self.Health, -2, false)
 		end
 
 		if ns.GetOptionsDB().petShowDebuffs == true then
-			local petDebuffSize = math.max(12, petHeight)
-			local debuffs = CreateAuraWidget(self, "HARMFUL", petWidth, petDebuffSize, 2, "RIGHT", "DOWN")
-			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, petCastBar and -18 or -4)
+			local petDebuffSize = math.max(12, layout.petHeight)
+			local debuffs = CreateAuraWidget(self, "HARMFUL", layout.petWidth, petDebuffSize, 2, "RIGHT", "DOWN")
+			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, layout.petCastBar and -18 or -4)
 			self.PetDebuffs = debuffs
 		end
 	end,
@@ -3016,16 +3157,16 @@ local UnitSpecific = {
 			cpWatcher:SetScript("OnEvent", UpdateTargetComboPoints)
 		end
 
-		if targetCastBar then
+		if layout.targetCastBar then
 			CreateCastbar(self, pp, -2, false)
 		end
 		local tW = ns.GetSize and ns.GetSize("targetWidth") or width
-		if targetShowBuffs then
-			local buffs = CreateAuraWidget(self, "HELPFUL", tW, targetBuffSize, targetBuffSpacing, "LEFT", "UP")
+		if layout.targetShowBuffs then
+			local buffs = CreateAuraWidget(self, "HELPFUL", tW, layout.targetBuffSize, layout.targetBuffSpacing, "LEFT", "UP")
 			buffs:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", 0, 4)
 		end
-		if targetShowDebuffs then
-			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", tW, targetDebuffSize, targetDebuffSpacing, "RIGHT", "DOWN")
+		if layout.targetShowDebuffs then
+			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", tW, layout.targetDebuffSize, layout.targetDebuffSpacing, "RIGHT", "DOWN")
 			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -EXPREPBARGAP)
 			self.TargetDebuffs = debuffs
 		end
@@ -3085,16 +3226,16 @@ local UnitSpecific = {
 		if showPartyCast then
 			CreateCastbar(self, self.Power, -2, false)
 		end
-		if partyShowBuffs then
-			local buffs = CreateAuraWidget(self, "HELPFUL", partyWidth, partyBuffSize, partyBuffSpacing, "RIGHT", "UP")
+		if layout.partyShowBuffs then
+			local buffs = CreateAuraWidget(self, "HELPFUL", layout.partyWidth, layout.partyBuffSize, layout.partyBuffSpacing, "RIGHT", "UP")
 			buffs:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, 4)
 		end
-		if partyShowDebuffs then
-			local debuffs = CreateAuraWidget(self, "HARMFUL", partyWidth, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
+		if layout.partyShowDebuffs then
+			local debuffs = CreateAuraWidget(self, "HARMFUL", layout.partyWidth, layout.partyDebuffSize, layout.partyDebuffSpacing, "RIGHT", "DOWN")
 			if debuffPos == "below" then
 				debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, showPartyCast and -18 or -4)
 			else
-				local yOff = math.max(0, math.floor((partyHeight - partyDebuffSize) / 2))
+				local yOff = math.max(0, math.floor((layout.partyHeight - layout.partyDebuffSize) / 2))
 				debuffs:SetPoint("TOPLEFT", self, "TOPRIGHT", 8, -yOff)
 			end
 			self.PartyDebuffs = debuffs
@@ -3120,7 +3261,7 @@ local UnitSpecific = {
 		summon:SetPoint("CENTER")
 		self.SummonIndicator = summon
 
-		if partyShowDebuffs and debuffPos == "right" then
+		if layout.partyShowDebuffs and debuffPos == "right" then
 			CreatePrivateAuras(self, 18, "TOPLEFT", self, "BOTTOMLEFT", 0, showPartyCast and -18 or -4, "RIGHT")
 		else
 			CreatePrivateAuras(self, 18, "LEFT", self, "RIGHT", 6, 0, "RIGHT")
@@ -3135,42 +3276,43 @@ local UnitSpecific = {
 	end,
 
 	focus = function(self)
-		if focusCastBar then
+		if layout.focusCastBar then
 			CreateCastbar(self, self.Power, -2, false)
 		end
-		if focusShowBuffs then
-			local buffs = CreateAuraWidget(self, "HELPFUL", focusWidth, focusBuffSize, focusBuffSpacing, "LEFT", "UP")
+		if layout.focusShowBuffs then
+			local buffs = CreateAuraWidget(self, "HELPFUL", layout.focusWidth, layout.focusBuffSize, layout.focusBuffSpacing, "LEFT", "UP")
 			buffs:SetPoint("BOTTOMRIGHT", self, "TOPRIGHT", 0, 4)
 		end
-		if focusShowDebuffs then
-			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", focusWidth, focusDebuffSize, focusDebuffSpacing, "RIGHT", "DOWN")
+		if layout.focusShowDebuffs then
+			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", layout.focusWidth, layout.focusDebuffSize, layout.focusDebuffSpacing, "RIGHT", "DOWN")
 			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -EXPREPBARGAP)
 		end
 	end,
 
 	boss = function(self)
 		local opts = ns.GetOptionsDB()
-		local bW = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
+		local bW = ns.GetSize and ns.GetSize("bossWidth") or layout.partyWidth
 		local showBossCast = (opts.bossCastBar ~= false)
 		if showBossCast then
 			CreateCastbar(self, self.Power, -2, false)
 		end
 		if opts.bossShowBuffs ~= false then
-			local buffs = CreateAuraWidget(self, "HELPFUL", bW, partyBuffSize, partyBuffSpacing, "LEFT", "UP")
+			local buffs = CreateAuraWidget(self, "HELPFUL", bW, layout.partyBuffSize, layout.partyBuffSpacing, "LEFT", "UP")
 			buffs:SetPoint("BOTTOMRIGHT", self.Health, "TOPRIGHT", 0, 4)
 		end
 		if opts.bossShowDebuffs ~= false then
-			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", bW, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
+			local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", bW, layout.partyDebuffSize, layout.partyDebuffSpacing, "RIGHT", "DOWN")
 			debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, showBossCast and -18 or -4)
 		end
 	end,
 
 	arena = function(self)
-		local aW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
+		self:SetAttribute("oUF-enableArenaPrep", false)
+		local aW = ns.GetSize and ns.GetSize("arenaWidth") or layout.partyWidth
 		CreateCastbar(self, self.Power, -2, false)
-		local buffs = CreateAuraWidget(self, "HELPFUL", aW, partyBuffSize, partyBuffSpacing, "LEFT", "UP")
+		local buffs = CreateAuraWidget(self, "HELPFUL", aW, layout.partyBuffSize, layout.partyBuffSpacing, "LEFT", "UP")
 		buffs:SetPoint("BOTTOMRIGHT", self.Health, "TOPRIGHT", 0, 4)
-		local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", aW, partyDebuffSize, partyDebuffSpacing, "RIGHT", "DOWN")
+		local debuffs = CreateAuraWidget(self, "TARGET_DEBUFFS", aW, layout.partyDebuffSize, layout.partyDebuffSpacing, "RIGHT", "DOWN")
 		debuffs:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -18)
 	end,
 }
@@ -3185,35 +3327,35 @@ local function Shared(self, unit, isSingle)
 	local frameWidth, frameHeight = width, height
 	local hpHeight = height * 0.6
 	if unit == "focustarget" then
-		frameWidth, frameHeight = partyPetAndTargetWidth + 30, focusHeight
-		hpHeight = focusHeight * 0.6
+		frameWidth, frameHeight = layout.partyPetAndTargetWidth + 30, layout.focusHeight
+		hpHeight = layout.focusHeight * 0.6
 	elseif unit == "target" then
 		frameWidth = ns.GetSize and ns.GetSize("targetWidth") or width
 		frameHeight = ns.GetSize and ns.GetSize("targetHeight") or height
 		hpHeight = frameHeight * 0.6
 	elseif isTargetTarget then
-		frameWidth, frameHeight = targetTargetWidth, targetTargetHeight
-		hpHeight = targetTargetHeight * 0.6
+		frameWidth, frameHeight = layout.targetTargetWidth, layout.targetTargetHeight
+		hpHeight = layout.targetTargetHeight * 0.6
 	elseif unit == "pet" then
-		frameWidth, frameHeight = petWidth, petHeight
-		hpHeight = petHeight * 0.8
+		frameWidth, frameHeight = layout.petWidth, layout.petHeight
+		hpHeight = layout.petHeight * 0.8
 	elseif unit == "focus" then
-		frameWidth, frameHeight = focusWidth, focusHeight
-		hpHeight = focusHeight * 0.6
+		frameWidth, frameHeight = layout.focusWidth, layout.focusHeight
+		hpHeight = layout.focusHeight * 0.6
 	elseif isPartySubUnit then
-		frameWidth = ns.GetSize and ns.GetSize("partyPetWidth") or partyPetAndTargetWidth
-		frameHeight = ns.GetSize and ns.GetSize("partyPetHeight") or partyPetAndTargetHeight
+		frameWidth = ns.GetSize and ns.GetSize("partyPetWidth") or layout.partyPetAndTargetWidth
+		frameHeight = ns.GetSize and ns.GetSize("partyPetHeight") or layout.partyPetAndTargetHeight
 		hpHeight = frameHeight
 	elseif unit == "party" then
-		frameWidth, frameHeight = partyWidth, partyHeight
-		hpHeight = partyHeight * 0.6
+		frameWidth, frameHeight = layout.partyWidth, layout.partyHeight
+		hpHeight = layout.partyHeight * 0.6
 	elseif unit == "boss" then
-		frameWidth = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
-		frameHeight = ns.GetSize and ns.GetSize("bossHeight") or partyHeight
+		frameWidth = ns.GetSize and ns.GetSize("bossWidth") or layout.partyWidth
+		frameHeight = ns.GetSize and ns.GetSize("bossHeight") or layout.partyHeight
 		hpHeight = frameHeight * 0.6
 	elseif unit == "arena" then
-		frameWidth = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
-		frameHeight = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
+		frameWidth = ns.GetSize and ns.GetSize("arenaWidth") or layout.partyWidth
+		frameHeight = ns.GetSize and ns.GetSize("arenaHeight") or layout.partyHeight
 		hpHeight = frameHeight * 0.6
 	end
 
@@ -3233,8 +3375,8 @@ local function Shared(self, unit, isSingle)
 	local hp = CreateFrame("StatusBar", nil, self)
 	hp:SetPoint("TOPRIGHT")
 	hp:SetPoint("TOPLEFT")
-	hp:SetStatusBarTexture(TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(hp) end
+	hp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(hp, "health") end
 	hp:SetHeight(hpHeight)
 	hp:SetAlpha(ns.GetBarAlpha and ns.GetBarAlpha() or 0.8)
 	if ns.TrackHealthBar then ns.TrackHealthBar(hp) end
@@ -3251,7 +3393,8 @@ local function Shared(self, unit, isSingle)
 		CreateHealthPrediction(self)
 	end
 
-	if not isPartySubUnit and not isTargetTarget then
+	if (not isPartySubUnit or unit == "partypet") and not isTargetTarget then
+		self._isPartyPet = (unit == "partypet")
 		self.ThreatIndicator = {
 			IsObjectType = nop,
 			Show = nop,
@@ -3262,18 +3405,18 @@ local function Shared(self, unit, isSingle)
 
 	local hpbg = hp:CreateTexture(nil, "BORDER")
 	hpbg:SetAllPoints(self)
-	hpbg:SetTexture(TEXTURE)
-	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg) end
+	hpbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg, "health") end
 	hpbg:SetAlpha(0.3)
 	hp.bg = hpbg
 
 	local hpp = hp:CreateFontString(nil, "OVERLAY")
-	hpp:SetFont(FONT, fontSize, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(hpp, fontSize) end
+	hpp:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(hpp, fontSize, "health") end
 	hpp:SetPoint("RIGHT", -1, 0)
 	hpp:SetTextColor(1, 1, 1)
 	hp.value = hpp
-	self:Tag(hpp, unit == "pet" and "[brunhppp]" or (isPartySubUnit and "[brunminushp]" or "[brunhp]"))
+	self:Tag(hpp, unit == "pet" and "[brunhppp]" or (isPartySubUnit and "[brunraid_status]" or "[brunhp]"))
 
 	if hasPowerBar then
 		local pp = CreateFrame("StatusBar", nil, self)
@@ -3282,8 +3425,8 @@ local function Shared(self, unit, isSingle)
 		-- Anchor bottom to self so hp + 1px divider + pp stays flush within frameHeight.
 		pp:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 0, 0)
 		pp:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 0, 0)
-		pp:SetStatusBarTexture(TEXTURE)
-		if ns.TrackStatusBar then ns.TrackStatusBar(pp) end
+		pp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+		if ns.TrackStatusBar then ns.TrackStatusBar(pp, "power") end
 		pp.frequentUpdates = true
 		pp.colorDisconnected = true
 		pp.colorTapping = true
@@ -3294,15 +3437,15 @@ local function Shared(self, unit, isSingle)
 
 		local ppbg = pp:CreateTexture(nil, "BORDER")
 		ppbg:SetAllPoints()
-		ppbg:SetTexture(TEXTURE)
-		if ns.TrackBarTexture then ns.TrackBarTexture(ppbg) end
+		ppbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+		if ns.TrackBarTexture then ns.TrackBarTexture(ppbg, "power") end
 		ppbg:SetAlpha(0.3)
 		pp.bg = ppbg
 
 		if unit ~= "pet" then
 			local ppp = pp:CreateFontString(nil, "OVERLAY")
-			ppp:SetFont(FONT, fontSize, "OUTLINE")
-			if ns.TrackFontString then ns.TrackFontString(ppp, fontSize) end
+			ppp:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
+			if ns.TrackFontString then ns.TrackFontString(ppp, fontSize, "power") end
 			ppp:SetPoint("RIGHT", -1, 0)
 			ppp:SetTextColor(1, 1, 1)
 			pp.value = ppp
@@ -3314,8 +3457,8 @@ local function Shared(self, unit, isSingle)
 				info:SetPoint("RIGHT", ppp, "LEFT", -4, 0)
 				info:SetWordWrap(false)
 				info:SetJustifyH("LEFT")
-				info:SetFont(FONT, fontSize, "OUTLINE")
-				if ns.TrackFontString then ns.TrackFontString(info, fontSize) end
+				info:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
+				if ns.TrackFontString then ns.TrackFontString(info, fontSize, "power") end
 				info:SetTextColor(1, 1, 1)
 				self.Info = info
 				self:Tag(info, "L[difficulty][level]|cffffffff[shortclassification] [smarterrace]|r[brunclass]")
@@ -3389,8 +3532,8 @@ local function Shared(self, unit, isSingle)
 	name:SetPoint("RIGHT", hpp, "LEFT", -4, 0)
 	name:SetWordWrap(false)
 	name:SetJustifyH("LEFT")
-	name:SetFont(FONT, fontSize, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(name, fontSize) end
+	name:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(name, fontSize, "health") end
 	self.Name = name
 	local nameTag = "[NormalName] [afkdnd]"
 	if isPartySubUnit then
@@ -3420,8 +3563,8 @@ ns.HIGHLIGHT = HIGHLIGHT
 ns.FONT_SIZE = FONT_SIZE
 ns.SMALL_FONT_SIZE = SMALL_FONT_SIZE
 ns.RAID_FONT_SIZE = RAID_FONT_SIZE
-ns.raidWidth = raidWidth
-ns.raidHeight = raidHeight
+ns.raidWidth = layout.raidWidth
+ns.raidHeight = layout.raidHeight
 ns.defaultRaidPoint = oUF_Brun.Raid
 ns.smoothInterpolation = smoothInterpolation
 ns.ApplyBackdrop = ApplyBackdrop
@@ -3474,6 +3617,7 @@ ns.ToggleMovers = function()
 end
 ns.ResetDefaults = function()
 	table.wipe(ns.GetOptionsDB())
+	if ns.InvalidateProfileCache then ns.InvalidateProfileCache() end
 	table.wipe(ns.GetPositionsDB())
 	if ns.GetClassColorsDB then table.wipe(ns.GetClassColorsDB()) end
 	if ns.GetClickCastDB then table.wipe(ns.GetClickCastDB()) end
@@ -3515,29 +3659,29 @@ local function SpawnFrames(self)
 	self:Spawn("target", "oUF_target"):SetPoint("CENTER", targetAnchor, "CENTER", 0, 0)
 
 	if showTargetTarget then
-		local totAnchor = CreatePositionAnchor("ToT", targetTargetWidth, targetTargetHeight, oUF_Brun.ToT)
+		local totAnchor = CreatePositionAnchor("ToT", layout.targetTargetWidth, layout.targetTargetHeight, oUF_Brun.ToT)
 		self:Spawn("targettarget", "oUF_TargetTarget"):SetPoint("CENTER", totAnchor, "CENTER", 0, 0)
 	end
 
 	if showTargetTargetTarget then
-		local tototAnchor = CreatePositionAnchor("ToToT", targetTargetWidth, targetTargetHeight, oUF_Brun.ToToT)
+		local tototAnchor = CreatePositionAnchor("ToToT", layout.targetTargetWidth, layout.targetTargetHeight, oUF_Brun.ToToT)
 		self:Spawn("targettargettarget", "oUF_ToToT"):SetPoint("CENTER", tototAnchor, "CENTER", 0, 0)
 	end
 
-	local focusAnchor = CreatePositionAnchor("Focus", focusWidth, focusHeight, oUF_Brun.Focus)
+	local focusAnchor = CreatePositionAnchor("Focus", layout.focusWidth, layout.focusHeight, oUF_Brun.Focus)
 	self:Spawn("focus", "oUF_Focus"):SetPoint("CENTER", focusAnchor, "CENTER", 0, 0)
 
-	local focusTargetAnchor = CreatePositionAnchor("FocusTarget", partyPetAndTargetWidth + 30, focusHeight, oUF_Brun.FocusTarget)
+	local focusTargetAnchor = CreatePositionAnchor("FocusTarget", layout.partyPetAndTargetWidth + 30, layout.focusHeight, oUF_Brun.FocusTarget)
 	self:Spawn("focustarget", "oUF_FocusTarget"):SetPoint("CENTER", focusTargetAnchor, "CENTER", 0, 0)
 
 	local petDefault = showPortraits and { "RIGHT", "oUF_player", "LEFT", -(height + 20), 0 } or oUF_Brun.Pet
-	local petAnchor = CreatePositionAnchor("Pet", petWidth, petHeight, petDefault)
+	local petAnchor = CreatePositionAnchor("Pet", layout.petWidth, layout.petHeight, petDefault)
 	self:Spawn("pet", "oUF_Pet"):SetPoint("CENTER", petAnchor, "CENTER", 0, 0)
 
 	if showBossFrames and MAX_BOSS_FRAMES then
 		bossSpacing = ns.GetBossSpacing and ns.GetBossSpacing() or 48
-		local bossW = ns.GetSize and ns.GetSize("bossWidth") or partyWidth
-		local bossH = ns.GetSize and ns.GetSize("bossHeight") or partyHeight
+		local bossW = ns.GetSize and ns.GetSize("bossWidth") or layout.partyWidth
+		local bossH = ns.GetSize and ns.GetSize("bossHeight") or layout.partyHeight
 		local bossGroupHeight = MAX_BOSS_FRAMES * bossH + (MAX_BOSS_FRAMES - 1) * bossSpacing
 		local bossAnchor = CreatePositionAnchor("Boss", bossW, bossGroupHeight, oUF_Brun.Boss)
 		bossAnchorRef = bossAnchor
@@ -3555,14 +3699,17 @@ local function SpawnFrames(self)
 
 	if ns.GetOptionsDB().showArenaFrames == true then
 		local arenaSpacing = ns.GetArenaSpacing and ns.GetArenaSpacing() or 48
-		local arenaW = ns.GetSize and ns.GetSize("arenaWidth") or partyWidth
-		local arenaH = ns.GetSize and ns.GetSize("arenaHeight") or partyHeight
+		local arenaW = ns.GetSize and ns.GetSize("arenaWidth") or layout.partyWidth
+		local arenaH = ns.GetSize and ns.GetSize("arenaHeight") or layout.partyHeight
 		local arenaGroupHeight = 5 * arenaH + 4 * arenaSpacing
 		local arenaAnchor = CreatePositionAnchor("Arena", arenaW, arenaGroupHeight, oUF_Brun.Arena)
 		ns.SetArenaAnchor(arenaAnchor)
 		local prevArena
 		for i = 1, 5 do
 			local arena = self:Spawn("arena" .. i, "oUF_Arena" .. i)
+			arena:SetAttribute("oUF-enableArenaPrep", false)
+			arena:SetID(i)
+			arena.id = tostring(i)
 			if prevArena then
 				arena:SetPoint("TOPRIGHT", prevArena, "BOTTOMRIGHT", 0, -arenaSpacing)
 			else
@@ -3582,16 +3729,16 @@ local function SpawnFrames(self)
 	end
 
 	partySpacing = ns.GetPartySpacing and ns.GetPartySpacing() or 32
-	local partyGroupHeight = partyHeight * 4 + partySpacing * 3
+	local partyGroupHeight = layout.partyHeight * 4 + partySpacing * 3
 	local partyGroup = CreateFrame("Frame", "oUF_BrunPartyGroup", UIParent, "SecureHandlerStateTemplate")
 	local partyDefault = (ns.GetOptionsDB().showPartyPortraits == true)
-		and { "TOPLEFT", UIParent, "TOPLEFT", 20 + partyHeight + 5, -50 }
+		and { "TOPLEFT", UIParent, "TOPLEFT", 20 + layout.partyHeight + 5, -50 }
 		or oUF_Brun.Party
-	local partyAnchor = CreatePositionAnchor("Party", partyWidth, partyGroupHeight, partyDefault)
+	local partyAnchor = CreatePositionAnchor("Party", layout.partyWidth, partyGroupHeight, partyDefault)
 	partyAnchorRef = partyAnchor
 	partyGroupRef = partyGroup
 	partyGroup:SetPoint("TOPLEFT", partyAnchor, "TOPLEFT", 0, 0)
-	partyGroup:SetSize(partyWidth, partyGroupHeight)
+	partyGroup:SetSize(layout.partyWidth, partyGroupHeight)
 
 	local showPartyPets = (ns.GetOptionsDB().showPartyPets ~= false)
 	local showPartyTargets = (ns.GetOptionsDB().showPartyTargets == true)

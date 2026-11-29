@@ -29,6 +29,11 @@ local DEFAULT_OPTIONS = {
 	enableHealthPrediction = true,
 	enableThreatHighlight = true,
 	threatStyle = "backdrop",
+	threatGlowSpeed = 0.25,
+	threatGlowLines = 8,
+	threatGlowThickness = 2,
+	threatGlowScale = 1.0,
+	threatGlowBorder = false,
 	showTargetThreat = false,
 	targetThreatRawPct = false,
 	hideSelfInfo = true,
@@ -38,6 +43,10 @@ local DEFAULT_OPTIONS = {
 	showPartyPets = true,
 	partyPetPosition = "below",
 	partyPetSpacing = 4,
+	partyPetOffset = 0,
+	partyPetShowName = true,
+	partyPetShowHealth = true,
+	partyPetShowThreat = false,
 	showPartyTargets = false,
 	rangeAlpha = 0.45,
 	showRaidFrames = true,
@@ -84,6 +93,11 @@ local DEFAULT_OPTIONS = {
 	auraSizeOffset = 0,
 	highlightExpiringAuras = true,
 	highlightDispellableDebuffs = true,
+	dispelGlowStyle = "none",
+	interruptCastGlow = false,
+	interruptCastGlowStyle = "pixel",
+	interruptCastGlowColor = "40d9ff",
+	interruptCastGlowThickness = 2,
 	enableSwingBar = true,
 	enableClassPower = true,
 	useComboDots = false,
@@ -118,7 +132,13 @@ local DEFAULT_OPTIONS = {
 	friendlyLevelColor = "ffff00",
 	friendlyLevelUseDifficulty = false,
 	statusBarTexture = "oUF_Brun",
+	healthBarTexture = "",
+	powerBarTexture = "",
+	castBarTexture = "",
 	fontName = "oUF_Brun",
+	healthBarFont = "",
+	powerBarFont = "",
+	castBarFont = "",
 	fontOutline = "OUTLINE",
 	fontSizeOffset = 0,
 	barAlpha = 0.8,
@@ -141,13 +161,41 @@ local function DeepCopyTable(src, seen)
 	return dst
 end
 
+local cachedDB, cachedProfile, cachedProfileName, cachedCharKey
+local hydratedOptions = setmetatable({}, { __mode = "k" })
+
+function ns.InvalidateProfileCache()
+	cachedDB = nil
+	cachedProfile = nil
+	cachedProfileName = nil
+	table.wipe(hydratedOptions)
+end
+
 function ns.GetCharacterKey()
-	local name = UnitName and UnitName("player") or "Player"
-	local realm = GetRealmName and GetRealmName() or "Realm"
-	return tostring(name) .. "-" .. tostring(realm)
+	if cachedCharKey then
+		return cachedCharKey
+	end
+	local name = UnitName and UnitName("player")
+	local realm = (GetRealmName and GetRealmName()) or (GetNormalizedRealmName and GetNormalizedRealmName())
+	local hasValidName = type(name) == "string" and name ~= "" and name ~= UNKNOWNOBJECT
+	local hasRealm = type(realm) == "string" and realm ~= ""
+	local key = hasValidName and (hasRealm and (name .. "-" .. realm) or name)
+		or (hasRealm and ("Player-" .. realm) or "Player")
+	if hasValidName and (hasRealm or (IsLoggedIn and IsLoggedIn())) then
+		cachedCharKey = key
+	end
+	return key
 end
 
 local function EnsureProfileDB()
+	if cachedProfile
+		and cachedDB == oUF_BrunDB
+		and type(oUF_BrunDB) == "table"
+		and type(oUF_BrunDB.Profiles) == "table"
+		and oUF_BrunDB.Profiles[cachedProfileName] == cachedProfile then
+		return cachedProfile, cachedProfileName
+	end
+
 	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
 	if type(oUF_BrunDB.Profiles) ~= "table" then
 		oUF_BrunDB.Profiles = {
@@ -171,6 +219,14 @@ local function EnsureProfileDB()
 	end
 	local charKey = ns.GetCharacterKey()
 	local activeName = oUF_BrunDB.ProfileKeys[charKey]
+	if (type(activeName) ~= "string" or activeName == "") and not charKey:find("-", 1, true) then
+		local legacyName = oUF_BrunDB.ProfileKeys[charKey .. "-"]
+		if type(legacyName) == "string" and legacyName ~= "" and type(oUF_BrunDB.Profiles[legacyName]) == "table" then
+			activeName = legacyName
+			oUF_BrunDB.ProfileKeys[charKey] = legacyName
+			oUF_BrunDB.ProfileKeys[charKey .. "-"] = nil
+		end
+	end
 	if type(activeName) ~= "string" or activeName == "" or type(oUF_BrunDB.Profiles[activeName]) ~= "table" then
 		activeName = "Default"
 		oUF_BrunDB.ProfileKeys[charKey] = activeName
@@ -180,6 +236,9 @@ local function EnsureProfileDB()
 	if type(profile.Positions) ~= "table" then profile.Positions = {} end
 	if type(profile.ClassColors) ~= "table" then profile.ClassColors = {} end
 	if type(profile.ClickCast) ~= "table" then profile.ClickCast = {} end
+	cachedDB = oUF_BrunDB
+	cachedProfile = profile
+	cachedProfileName = activeName
 	return profile, activeName
 end
 
@@ -208,6 +267,7 @@ function ns.SwitchProfile(name)
 		return false
 	end
 	oUF_BrunDB.ProfileKeys[ns.GetCharacterKey()] = name
+	ns.InvalidateProfileCache()
 	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
 	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
 	return true
@@ -224,6 +284,7 @@ function ns.CreateProfile(name, copyCurrent)
 	else
 		oUF_BrunDB.Profiles[trimmed] = { Options = {}, Positions = {}, ClassColors = {}, ClickCast = {} }
 	end
+	ns.InvalidateProfileCache()
 	return ns.SwitchProfile(trimmed)
 end
 
@@ -237,6 +298,7 @@ function ns.CopyProfile(sourceName)
 	curProfile.Positions = DeepCopyTable(src.Positions or {})
 	curProfile.ClassColors = DeepCopyTable(src.ClassColors or {})
 	curProfile.ClickCast = DeepCopyTable(src.ClickCast or {})
+	ns.InvalidateProfileCache()
 	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
 	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
 	return true
@@ -253,6 +315,7 @@ function ns.DeleteProfile(name)
 			oUF_BrunDB.ProfileKeys[charKey] = "Default"
 		end
 	end
+	ns.InvalidateProfileCache()
 	return true
 end
 
@@ -375,6 +438,7 @@ function ns.ImportProfileString(str)
 	profile.Positions = newPos
 	profile.ClassColors = newColors
 	profile.ClickCast = newClick
+	ns.InvalidateProfileCache()
 	if ns.ApplyProfilePositions then ns.ApplyProfilePositions() end
 	if ns.ApplySavedOptions then ns.ApplySavedOptions() end
 	return true, string.format("Imported OUFBRUN2 (%d custom options, %d positions). Reload UI if structural frames changed.", optCount, posCount)
@@ -398,10 +462,13 @@ end
 function ns.GetOptionsDB()
 	local profile = EnsureProfileDB()
 	local opts = profile.Options
-	for k, v in pairs(DEFAULT_OPTIONS) do
-		if opts[k] == nil then
-			opts[k] = v
+	if not hydratedOptions[opts] then
+		for k, v in pairs(DEFAULT_OPTIONS) do
+			if opts[k] == nil then
+				opts[k] = v
+			end
 		end
+		hydratedOptions[opts] = true
 	end
 	return opts
 end
@@ -419,7 +486,8 @@ LSM:Register("border", "oUF_Brun", "Interface\\Addons\\oUF_Brun\\textures\\borde
 LSM.RegisterCallback(ns, "LibSharedMedia_Registered", function(_, mediatype, key)
 	if mediatype == "statusbar" or mediatype == "font" then
 		local opts = ns.GetOptionsDB()
-		if (mediatype == "statusbar" and key == opts.statusBarTexture) or (mediatype == "font" and key == opts.fontName) then
+		if (mediatype == "statusbar" and (key == opts.statusBarTexture or key == opts.healthBarTexture or key == opts.powerBarTexture or key == opts.castBarTexture))
+			or (mediatype == "font" and (key == opts.fontName or key == opts.healthBarFont or key == opts.powerBarFont or key == opts.castBarFont)) then
 			if ns.ApplyMedia then ns.ApplyMedia() end
 		end
 	end
@@ -430,40 +498,698 @@ local trackedBarTextures = setmetatable({}, { __mode = "k" })
 local trackedFontStrings = setmetatable({}, { __mode = "k" })
 local trackedHealthBars = setmetatable({}, { __mode = "k" })
 local trackedBackdrops = setmetatable({}, { __mode = "k" })
+local trackedDispelButtons = setmetatable({}, { __mode = "k" })
+local trackedInterruptCastbars = setmetatable({}, { __mode = "k" })
+local issecretvalue = _G.issecretvalue or function() return false end
+
+function ns.GetThreatGlowSpeed()
+	local s = tonumber(ns.GetOptionsDB().threatGlowSpeed)
+	if not s then return 0.25 end
+	s = math.max(-0.50, math.min(0.50, math.floor(s * 20 + 0.5) / 20))
+	if math.abs(s) < 0.04 then
+		return 0.05
+	end
+	return s
+end
+
+function ns.GetThreatGlowLines()
+	local n = tonumber(ns.GetOptionsDB().threatGlowLines)
+	if not n then return 8 end
+	return math.max(4, math.min(16, math.floor(n + 0.5)))
+end
+
+function ns.GetThreatGlowThickness()
+	local t = tonumber(ns.GetOptionsDB().threatGlowThickness)
+	if not t then return 2 end
+	return math.max(1, math.min(3, math.floor(t + 0.5)))
+end
+
+function ns.GetThreatGlowScale()
+	local sc = tonumber(ns.GetOptionsDB().threatGlowScale)
+	if not sc then return 1.0 end
+	return math.max(0.5, math.min(1.5, math.floor(sc * 10 + 0.5) / 10))
+end
+
+function ns.GetThreatGlowBorder()
+	return ns.GetOptionsDB().threatGlowBorder == true
+end
+
+function ns.GetDispelGlowStyle()
+	local s = ns.GetOptionsDB().dispelGlowStyle
+	if s == "pixel" or s == "button" or s == "autocast" then
+		return s
+	end
+	return "none"
+end
+
+function ns.IsInterruptCastGlowEnabled()
+	return ns.GetOptionsDB().interruptCastGlow == true
+end
+
+function ns.GetInterruptCastGlowStyle()
+	local s = ns.GetOptionsDB().interruptCastGlowStyle
+	if s == "autocast" or s == "button" or s == "proc" then
+		return s
+	end
+	return "pixel"
+end
+
+function ns.GetInterruptCastGlowThickness()
+	local t = tonumber(ns.GetOptionsDB().interruptCastGlowThickness)
+	if not t then return 2 end
+	return math.max(1, math.min(3, math.floor(t + 0.5)))
+end
+
+function ns.GetInterruptCastGlowColorRGB()
+	local raw = ns.GetOptionsDB().interruptCastGlowColor
+	local hex = type(raw) == "string" and raw:gsub("^#", ""):lower() or ""
+	if not hex:match("^%x%x%x%x%x%x$") then
+		hex = "40d9ff"
+	end
+	return tonumber(hex:sub(1, 2), 16) / 255,
+		tonumber(hex:sub(3, 4), 16) / 255,
+		tonumber(hex:sub(5, 6), 16) / 255,
+		hex
+end
+
+local RECT_EDGE_BACKDROPS = {
+	[1] = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 },
+	[2] = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 },
+	[3] = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 3 },
+}
+
+local function ApplyRectEdge(frame, edgeSize)
+	if not frame.SetBackdrop and BackdropTemplateMixin then
+		Mixin(frame, BackdropTemplateMixin)
+		if frame.OnBackdropLoaded then frame:OnBackdropLoaded() end
+	end
+	if frame.SetBackdrop then
+		frame:SetBackdrop(RECT_EDGE_BACKDROPS[edgeSize] or RECT_EDGE_BACKDROPS[1])
+	end
+end
+
+local function SetHorizontalFade(tex, r, g, b, leftA, rightA)
+	tex:SetColorTexture(1, 1, 1, 1)
+	if CreateColor and tex.SetGradient then
+		local ok = pcall(tex.SetGradient, tex, "HORIZONTAL", CreateColor(r, g, b, leftA), CreateColor(r, g, b, rightA))
+		if ok then return end
+	end
+	tex:SetColorTexture(r, g, b, (leftA + rightA) * 0.5)
+end
+
+local function CreateCometTrack(parent, frameLevel)
+	local track = CreateFrame("Frame", nil, parent)
+	track:SetFrameLevel(frameLevel)
+	if track.SetClipsChildren then
+		track:SetClipsChildren(true)
+	end
+
+	local comet = CreateFrame("Frame", nil, track)
+	comet:SetHeight(3)
+
+	local leftHalf = comet:CreateTexture(nil, "OVERLAY")
+	leftHalf:SetBlendMode("ADD")
+	leftHalf:SetPoint("TOPLEFT")
+	leftHalf:SetPoint("BOTTOMRIGHT", comet, "BOTTOM", 0, 0)
+
+	local rightHalf = comet:CreateTexture(nil, "OVERLAY")
+	rightHalf:SetBlendMode("ADD")
+	rightHalf:SetPoint("TOPLEFT", comet, "TOP", 0, 0)
+	rightHalf:SetPoint("BOTTOMRIGHT")
+
+	local animGroup = comet:CreateAnimationGroup()
+	animGroup:SetLooping("REPEAT")
+	local trans = animGroup:CreateAnimation("Translation")
+	trans:SetOrder(1)
+	trans:SetDuration(1.2)
+	trans:SetSmoothing("NONE")
+
+	track.comet = comet
+	track.leftHalf = leftHalf
+	track.rightHalf = rightHalf
+	track.anim = animGroup
+	track.trans = trans
+	track:Hide()
+	return track
+end
+
+local function EnsureRectGlow(target)
+	if target._brunRectGlow then
+		return target._brunRectGlow
+	end
+	local baseLvl = math.max(0, target:GetFrameLevel())
+	local container = CreateFrame("Frame", nil, target)
+	container:SetAllPoints(target)
+	container:SetFrameLevel(baseLvl)
+
+	local pulseGroup = CreateFrame("Frame", nil, container)
+	pulseGroup:SetAllPoints(target)
+	pulseGroup:SetFrameLevel(baseLvl + 1)
+
+	local rings = {}
+	for i = 1, 4 do
+		local ring = CreateFrame("Frame", nil, pulseGroup, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		ApplyRectEdge(ring, 1)
+		ring:SetFrameLevel(baseLvl + 1)
+		rings[i] = ring
+	end
+
+	local pulseAnim = pulseGroup:CreateAnimationGroup()
+	pulseAnim:SetLooping("REPEAT")
+	local p1 = pulseAnim:CreateAnimation("Alpha")
+	p1:SetOrder(1)
+	p1:SetFromAlpha(0.35)
+	p1:SetToAlpha(1.0)
+	p1:SetDuration(0.45)
+	p1:SetSmoothing("IN_OUT")
+	local p2 = pulseAnim:CreateAnimation("Alpha")
+	p2:SetOrder(2)
+	p2:SetFromAlpha(1.0)
+	p2:SetToAlpha(0.35)
+	p2:SetDuration(0.45)
+	p2:SetSmoothing("IN_OUT")
+
+	local coreBorder = CreateFrame("Frame", nil, container, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	coreBorder:SetFrameLevel(baseLvl + 2)
+	coreBorder:Hide()
+
+	local hotRim = CreateFrame("Frame", nil, container, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	ApplyRectEdge(hotRim, 1)
+	hotRim:SetFrameLevel(baseLvl + 3)
+	hotRim:Hide()
+
+	local hotAnim = hotRim:CreateAnimationGroup()
+	hotAnim:SetLooping("REPEAT")
+	local h1 = hotAnim:CreateAnimation("Alpha")
+	h1:SetOrder(1)
+	h1:SetFromAlpha(0.50)
+	h1:SetToAlpha(1.0)
+	h1:SetDuration(0.45)
+	h1:SetSmoothing("IN_OUT")
+	local h2 = hotAnim:CreateAnimation("Alpha")
+	h2:SetOrder(2)
+	h2:SetFromAlpha(1.0)
+	h2:SetToAlpha(0.50)
+	h2:SetDuration(0.45)
+	h2:SetSmoothing("IN_OUT")
+
+	local topTrack = CreateCometTrack(container, baseLvl + 4)
+	local botTrack = CreateCometTrack(container, baseLvl + 4)
+
+	container.pulseGroup = pulseGroup
+	container.rings = rings
+	container.pulseAnim = pulseAnim
+	container.p1 = p1
+	container.p2 = p2
+	container.coreBorder = coreBorder
+	container.hotRim = hotRim
+	container.hotAnim = hotAnim
+	container.h1 = h1
+	container.h2 = h2
+	container.topTrack = topTrack
+	container.botTrack = botTrack
+	container:Hide()
+
+	target._brunRectGlow = container
+	return container
+end
+
+local function StopRectGlow(target)
+	local g = target and target._brunRectGlow
+	if not g then return end
+	if g.pulseAnim:IsPlaying() then g.pulseAnim:Stop() end
+	if g.hotAnim:IsPlaying() then g.hotAnim:Stop() end
+	if g.topTrack.anim:IsPlaying() then g.topTrack.anim:Stop() end
+	if g.botTrack.anim:IsPlaying() then g.botTrack.anim:Stop() end
+	g:Hide()
+end
+
+local function ConfigureCometSweep(track, w, cometW, trackH, r, g, b, goRight, sweepDur)
+	track:SetHeight(trackH)
+	track.comet:SetSize(cometW, trackH)
+	SetHorizontalFade(track.leftHalf, r, g, b, 0, 1)
+	SetHorizontalFade(track.rightHalf, r, g, b, 1, 0)
+	track.comet:ClearAllPoints()
+	if goRight then
+		track.comet:SetPoint("LEFT", track, "LEFT", -cometW, 0)
+		track.trans:SetOffset(w + cometW, 0)
+	else
+		track.comet:SetPoint("RIGHT", track, "RIGHT", cometW, 0)
+		track.trans:SetOffset(-(w + cometW), 0)
+	end
+	track.trans:SetDuration(sweepDur)
+	track:Show()
+	track.anim:Play()
+end
+
+local function StartRectGlow(target, kind, r, g, b, speed, thick, isCompact)
+	local gl = EnsureRectGlow(target)
+	StopRectGlow(target)
+
+	local w, h = target:GetSize()
+	if not w or w <= 0 then w = 180 end
+	if not h or h <= 0 then h = 24 end
+
+	local baseLvl = math.max(0, target:GetFrameLevel())
+	gl:SetFrameLevel(baseLvl)
+	gl.pulseGroup:SetFrameLevel(baseLvl + 1)
+	gl.coreBorder:SetFrameLevel(baseLvl + 2)
+	gl.hotRim:SetFrameLevel(baseLvl + 3)
+	gl.topTrack:SetFrameLevel(baseLvl + 4)
+	gl.botTrack:SetFrameLevel(baseLvl + 4)
+
+	local absSpeed = math.max(0.05, math.abs(speed or 0.25))
+	local reverse = (speed or 0.25) < 0
+	local th = math.max(1, math.min(3, math.floor((thick or 2) + 0.5)))
+
+	if kind == "button" then
+		local borderTh = isCompact and math.min(2, th) or th
+		ApplyRectEdge(gl.coreBorder, borderTh)
+		gl.coreBorder:ClearAllPoints()
+		gl.coreBorder:SetPoint("TOPLEFT", target, "TOPLEFT", -borderTh, borderTh)
+		gl.coreBorder:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", borderTh, -borderTh)
+		if gl.coreBorder.SetBackdropBorderColor then
+			gl.coreBorder:SetBackdropBorderColor(r, g, b, 0.95)
+		end
+		gl.coreBorder:Show()
+		gl.hotRim:Hide()
+
+		local r1Out = isCompact and 2 or (borderTh + 1)
+		local r2Out = isCompact and 3 or (borderTh + 2)
+		for i = 1, 4 do
+			local ring = gl.rings[i]
+			ring:SetFrameLevel(baseLvl + 1)
+			if i <= 2 then
+				local outset = (i == 1) and r1Out or r2Out
+				local alpha = (i == 1) and 0.45 or 0.20
+				ring:ClearAllPoints()
+				ring:SetPoint("TOPLEFT", target, "TOPLEFT", -outset, outset)
+				ring:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", outset, -outset)
+				if ring.SetBackdropBorderColor then
+					ring:SetBackdropBorderColor(r, g, b, alpha)
+				end
+				ring:Show()
+			else
+				ring:Hide()
+			end
+		end
+
+		local halfDur = math.max(0.35, math.min(1.2, 0.22 / absSpeed))
+		gl.p1:SetFromAlpha(0.45)
+		gl.p1:SetToAlpha(1.0)
+		gl.p1:SetDuration(halfDur)
+		gl.p2:SetFromAlpha(1.0)
+		gl.p2:SetToAlpha(0.45)
+		gl.p2:SetDuration(halfDur)
+		gl.pulseGroup:SetAlpha(0.45)
+		gl.pulseAnim:Play()
+
+		local trackH = math.max(2, borderTh)
+		local cometW = math.max(28, math.min(72, math.floor(w * 0.28 + 0.5)))
+		local sweepDur = math.max(0.55, math.min(2.2, 0.35 / absSpeed))
+
+		gl.topTrack:ClearAllPoints()
+		gl.topTrack:SetPoint("BOTTOMLEFT", target, "TOPLEFT", -borderTh, 0)
+		gl.topTrack:SetPoint("BOTTOMRIGHT", target, "TOPRIGHT", borderTh, 0)
+		ConfigureCometSweep(gl.topTrack, w + borderTh * 2, cometW, trackH, math.min(1, r * 0.65 + 0.35), math.min(1, g * 0.65 + 0.35), math.min(1, b * 0.65 + 0.35), not reverse, sweepDur)
+
+		gl.botTrack:ClearAllPoints()
+		gl.botTrack:SetPoint("TOPLEFT", target, "BOTTOMLEFT", -borderTh, 0)
+		gl.botTrack:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", borderTh, 0)
+		ConfigureCometSweep(gl.botTrack, w + borderTh * 2, cometW, trackH, math.min(1, r * 0.65 + 0.35), math.min(1, g * 0.65 + 0.35), math.min(1, b * 0.65 + 0.35), reverse, sweepDur)
+	else
+		gl.topTrack:Hide()
+		gl.botTrack:Hide()
+		gl.coreBorder:Hide()
+
+		gl.hotRim:ClearAllPoints()
+		gl.hotRim:SetPoint("TOPLEFT", target, "TOPLEFT", -1, 1)
+		gl.hotRim:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 1, -1)
+		if gl.hotRim.SetBackdropBorderColor then
+			gl.hotRim:SetBackdropBorderColor(math.min(1, r * 0.55 + 0.45), math.min(1, g * 0.55 + 0.45), math.min(1, b * 0.55 + 0.45), 0.95)
+		end
+		gl.hotRim:Show()
+
+		local maxRings = isCompact and 3 or 4
+		for i = 1, 4 do
+			local ring = gl.rings[i]
+			ring:SetFrameLevel(baseLvl + 1)
+			if i <= maxRings then
+				local alpha
+				if isCompact then
+					alpha = (i == 1 and 0.92) or (i == 2 and 0.58) or 0.28
+				else
+					alpha = (i == 1 and 0.95) or (i == 2 and 0.68) or (i == 3 and 0.40) or 0.18
+				end
+				ring:ClearAllPoints()
+				ring:SetPoint("TOPLEFT", target, "TOPLEFT", -i, i)
+				ring:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", i, -i)
+				if ring.SetBackdropBorderColor then
+					ring:SetBackdropBorderColor(r, g, b, alpha)
+				end
+				ring:Show()
+			else
+				ring:Hide()
+			end
+		end
+
+		local halfDur = math.max(0.28, math.min(1.0, 0.14 / absSpeed))
+		gl.p1:SetFromAlpha(0.35)
+		gl.p1:SetToAlpha(1.0)
+		gl.p1:SetDuration(halfDur)
+		gl.p2:SetFromAlpha(1.0)
+		gl.p2:SetToAlpha(0.35)
+		gl.p2:SetDuration(halfDur)
+		gl.pulseGroup:SetAlpha(0.35)
+		gl.pulseAnim:Play()
+
+		gl.h1:SetFromAlpha(0.50)
+		gl.h1:SetToAlpha(1.0)
+		gl.h1:SetDuration(halfDur)
+		gl.h2:SetFromAlpha(1.0)
+		gl.h2:SetToAlpha(0.50)
+		gl.h2:SetDuration(halfDur)
+		gl.hotRim:SetAlpha(0.50)
+		gl.hotAnim:Play()
+	end
+
+	gl:Show()
+end
 
 function ns.StopThreatCustomGlow(frame)
 	if not frame or not frame._brunCustomGlow then return end
-	if frame._brunCustomGlow == "pixel" then
+	local kind = frame._brunCustomGlow
+	if kind == "pixel" then
 		LCG.PixelGlow_Stop(frame, "oUF_BrunThreat")
-	elseif frame._brunCustomGlow == "autocast" then
+	elseif kind == "autocast" then
 		LCG.AutoCastGlow_Stop(frame, "oUF_BrunThreat")
+	elseif kind == "button" or kind == "proc" then
+		StopRectGlow(frame)
 	end
 	frame._brunCustomGlow = nil
-	frame._brunGlowR = nil
-	frame._brunGlowG = nil
-	frame._brunGlowB = nil
+	frame._brunGlowEngine = nil
+	frame._brunGlowW = nil
+	frame._brunGlowH = nil
 end
 
 function ns.StartThreatCustomGlow(frame, style, r, g, b)
-	if frame._brunCustomGlow == style and frame._brunGlowR == r and frame._brunGlowG == g and frame._brunGlowB == b then
+	local engine = style
+	if style == "pixelbadge" then
+		engine = "pixel"
+	elseif style == "autocastbadge" then
+		engine = "autocast"
+	end
+
+	local speed = ns.GetThreatGlowSpeed()
+	local lines = ns.GetThreatGlowLines()
+	local thick = ns.GetThreatGlowThickness()
+	local scale = ns.GetThreatGlowScale()
+	local border = ns.GetThreatGlowBorder()
+	local fw = math.floor((frame.GetWidth and frame:GetWidth() or 0) + 0.5)
+	local fh = math.floor((frame.GetHeight and frame:GetHeight() or 0) + 0.5)
+
+	if frame._brunGlowEngine == engine
+		and frame._brunGlowR == r and frame._brunGlowG == g and frame._brunGlowB == b
+		and frame._brunGlowSpeed == speed and frame._brunGlowLines == lines
+		and frame._brunGlowThick == thick and frame._brunGlowScale == scale
+		and frame._brunGlowBorder == border
+		and frame._brunGlowW == fw and frame._brunGlowH == fh then
 		return
 	end
 	if frame._brunCustomGlow then
 		ns.StopThreatCustomGlow(frame)
 	end
+
 	local isCompact = frame.GetHeight and frame:GetHeight() <= 26
-	local color = { r, g, b, 1 }
-	if style == "pixel" then
-		LCG.PixelGlow_Start(frame, color, isCompact and 6 or 8, 0.25, nil, isCompact and 1 or 2, 0, 0, false, "oUF_BrunThreat")
-	elseif style == "autocast" then
-		LCG.AutoCastGlow_Start(frame, color, isCompact and 4 or 6, 0.125, isCompact and 0.75 or 1.0, 0, 0, "oUF_BrunThreat")
+	if engine == "pixel" then
+		local color = { r, g, b, 1 }
+		local n = isCompact and math.max(4, math.floor(lines * 0.75 + 0.5)) or lines
+		local th = isCompact and math.min(2, thick) or thick
+		LCG.PixelGlow_Start(frame, color, n, speed, nil, th, 0, 0, border, "oUF_BrunThreat")
+	elseif engine == "autocast" then
+		local color = { r, g, b, 1 }
+		local n = isCompact and math.max(3, math.floor(lines * 0.5 + 0.5)) or math.max(4, math.floor(lines * 0.75 + 0.5))
+		local sc = isCompact and math.max(0.5, scale * 0.75) or scale
+		LCG.AutoCastGlow_Start(frame, color, n, speed * 0.5, sc, 0, 0, "oUF_BrunThreat")
+	elseif engine == "button" or engine == "proc" then
+		StartRectGlow(frame, engine, r, g, b, speed, thick, isCompact)
 	else
 		return
 	end
-	frame._brunCustomGlow = style
+	frame._brunCustomGlow = engine
+	frame._brunGlowEngine = engine
 	frame._brunGlowR = r
 	frame._brunGlowG = g
 	frame._brunGlowB = b
+	frame._brunGlowSpeed = speed
+	frame._brunGlowLines = lines
+	frame._brunGlowThick = thick
+	frame._brunGlowScale = scale
+	frame._brunGlowBorder = border
+	frame._brunGlowW = fw
+	frame._brunGlowH = fh
+end
+
+function ns.StopDispelButtonGlow(btn)
+	if not btn then return end
+	if btn.DispelGlowAnim then
+		pcall(btn.DispelGlowAnim.Stop, btn.DispelGlowAnim)
+	end
+	if btn.DispelGlowTex then
+		btn.DispelGlowTex:SetTexture(nil)
+		if not btn._brunDispelCxxManaged then
+			btn.DispelGlowTex:Hide()
+		end
+	end
+	btn._brunDispelGlow = nil
+	btn._brunDispelSig = nil
+end
+
+function ns.ApplyDispelButtonGlow(btn, r, g, b)
+	if not btn then return end
+	local opts = ns.GetOptionsDB()
+	local style = ns.GetDispelGlowStyle()
+	if opts.highlightDispellableDebuffs == false or style == "none" then
+		ns.StopDispelButtonGlow(btn)
+		return
+	end
+
+	local tex = btn.DispelGlowTex
+	if not tex then
+		tex = btn:CreateTexture(nil, "OVERLAY", nil, 5)
+		tex:SetBlendMode("ADD")
+		tex:Hide()
+		btn.DispelGlowTex = tex
+	end
+
+	local sig = string.format("%s:%.2f:%.2f:%.2f", style, r or -1, g or -1, b or -1)
+	if btn._brunDispelSig == sig then
+		return
+	end
+
+	if btn.DispelGlowAnim then
+		pcall(btn.DispelGlowAnim.Stop, btn.DispelGlowAnim)
+	end
+
+	tex:ClearAllPoints()
+	if style == "pixel" then
+		tex:SetTexture("Interface\\SpellActivationOverlay\\IconAlert")
+		tex:SetTexCoord(0.00781250, 0.50781250, 0.27734375, 0.52734375)
+		tex:SetPoint("TOPLEFT", btn, "TOPLEFT", -6, 6)
+		tex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 6, -6)
+	elseif style == "button" then
+		tex:SetTexture("Interface\\SpellActivationOverlay\\IconAlert")
+		tex:SetTexCoord(0.00781250, 0.50781250, 0.27734375, 0.52734375)
+		tex:SetPoint("TOPLEFT", btn, "TOPLEFT", -8, 8)
+		tex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 8, -8)
+	elseif style == "autocast" then
+		tex:SetTexture("Interface\\Cooldown\\star4")
+		tex:SetTexCoord(0, 1, 0, 1)
+		tex:SetPoint("TOPLEFT", btn, "TOPLEFT", -9, 9)
+		tex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 9, -9)
+	else
+		ns.StopDispelButtonGlow(btn)
+		return
+	end
+
+	btn._brunDispelAnims = btn._brunDispelAnims or {}
+	local ag = btn._brunDispelAnims[style]
+	if not ag then
+		local ok, created = pcall(tex.CreateAnimationGroup, tex)
+		if ok and created then
+			ag = created
+			if style == "pixel" then
+				ag:SetLooping("BOUNCE")
+				local a = ag:CreateAnimation("Alpha")
+				a:SetFromAlpha(0.35)
+				a:SetToAlpha(1.0)
+				a:SetDuration(0.45)
+				a:SetSmoothing("IN_OUT")
+			elseif style == "button" then
+				ag:SetLooping("BOUNCE")
+				local a = ag:CreateAnimation("Alpha")
+				a:SetFromAlpha(0.45)
+				a:SetToAlpha(1.0)
+				a:SetDuration(0.35)
+				a:SetSmoothing("IN_OUT")
+				local sc = ag:CreateAnimation("Scale")
+				sc:SetScaleFrom(0.94, 0.94)
+				sc:SetScaleTo(1.08, 1.08)
+				sc:SetDuration(0.35)
+				sc:SetSmoothing("IN_OUT")
+			elseif style == "autocast" then
+				ag:SetLooping("REPEAT")
+				local rot = ag:CreateAnimation("Rotation")
+				rot:SetDegrees(-360)
+				rot:SetDuration(2.4)
+			end
+			btn._brunDispelAnims[style] = ag
+		end
+	end
+
+	if r and g and b and not btn._brunDispelCxxManaged then
+		tex:SetVertexColor(r, g, b, 1)
+		tex:Show()
+	elseif not btn._brunDispelCxxManaged then
+		tex:SetVertexColor(0.25, 0.72, 1.0, 1)
+		tex:Show()
+	end
+
+	if ag then
+		btn.DispelGlowAnim = ag
+		pcall(ag.Play, ag)
+	end
+	btn._brunDispelGlow = style
+	btn._brunDispelSig = sig
+end
+
+function ns.TrackDispelAuraButton(btn, _)
+	if not btn then return end
+	trackedDispelButtons[btn] = true
+	ns.ApplyDispelButtonGlow(btn)
+end
+
+function ns.RefreshAllDispelGlows()
+	for btn in pairs(trackedDispelButtons) do
+		ns.ApplyDispelButtonGlow(btn)
+	end
+end
+
+function ns.StopCastbarInterruptGlow(cb)
+	if not cb then return end
+	local kind = cb._brunCastGlowKind
+	if cb.InterruptGlowFrame and kind then
+		if kind == "pixel" then
+			LCG.PixelGlow_Stop(cb.InterruptGlowFrame, "oUF_BrunCast")
+		elseif kind == "autocast" then
+			LCG.AutoCastGlow_Stop(cb.InterruptGlowFrame, "oUF_BrunCast")
+		elseif kind == "button" or kind == "proc" then
+			StopRectGlow(cb.InterruptGlowFrame)
+		end
+		cb.InterruptGlowFrame:Hide()
+	end
+	cb._brunCastGlowKind = nil
+	cb._brunCastGlowEngine = nil
+	cb._brunCastGlowW = nil
+	cb._brunCastGlowH = nil
+end
+
+local function StartCastbarGlow(cb, glowFrame, engine, cr, cg, cbCol, th)
+	local gw = math.floor((glowFrame.GetWidth and glowFrame:GetWidth() or cb:GetWidth() or 0) + 0.5)
+	local gh = math.floor((glowFrame.GetHeight and glowFrame:GetHeight() or cb:GetHeight() or 0) + 0.5)
+	if cb._brunCastGlowEngine == engine
+		and cb._brunCastGlowR == cr and cb._brunCastGlowG == cg
+		and cb._brunCastGlowB == cbCol and cb._brunCastGlowTh == th
+		and cb._brunCastGlowW == gw and cb._brunCastGlowH == gh then
+		return
+	end
+	if cb._brunCastGlowKind then
+		ns.StopCastbarInterruptGlow(cb)
+	end
+	if engine == "pixel" then
+		local color = { cr, cg, cbCol, 1 }
+		LCG.PixelGlow_Start(glowFrame, color, 8, 0.30, nil, th, 1, 1, false, "oUF_BrunCast")
+	elseif engine == "autocast" then
+		local color = { cr, cg, cbCol, 1 }
+		LCG.AutoCastGlow_Start(glowFrame, color, 6, 0.15, 0.85, 0, 0, "oUF_BrunCast")
+	elseif engine == "button" or engine == "proc" then
+		StartRectGlow(glowFrame, engine, cr, cg, cbCol, 0.30, th, true)
+	end
+	cb._brunCastGlowKind = engine
+	cb._brunCastGlowEngine = engine
+	cb._brunCastGlowR = cr
+	cb._brunCastGlowG = cg
+	cb._brunCastGlowB = cbCol
+	cb._brunCastGlowTh = th
+	cb._brunCastGlowW = gw
+	cb._brunCastGlowH = gh
+end
+
+function ns.UpdateCastbarInterruptGlow(cb, notInterruptible)
+	if not cb then return end
+	trackedInterruptCastbars[cb] = true
+	cb._brunLastNotInterruptible = notInterruptible
+
+	local shown = cb.IsShown and cb:IsShown()
+	if cb.isPlayerCastbar or cb.isFriendlyUnitCastbar or not ns.IsInterruptCastGlowEnabled() or issecretvalue(shown) or not shown then
+		ns.StopCastbarInterruptGlow(cb)
+		return
+	end
+
+	local isSecretNI = issecretvalue(notInterruptible)
+	if not isSecretNI and notInterruptible then
+		ns.StopCastbarInterruptGlow(cb)
+		return
+	end
+
+	if not cb._brunTestPreview then
+		local unit = cb.__owner and cb.__owner.__unit
+		if unit then
+			local isFriend = UnitIsFriend("player", unit)
+			local canAttack = UnitCanAttack("player", unit)
+			if not issecretvalue(isFriend) and isFriend and not issecretvalue(canAttack) and not canAttack then
+				ns.StopCastbarInterruptGlow(cb)
+				return
+			end
+		end
+	end
+
+	local glowFrame = cb.InterruptGlowFrame
+	if not glowFrame then
+		glowFrame = CreateFrame("Frame", nil, cb)
+		glowFrame:SetAllPoints(cb)
+		glowFrame:SetFrameLevel(cb:GetFrameLevel() + 2)
+		cb.InterruptGlowFrame = glowFrame
+	end
+
+	local engine = ns.GetInterruptCastGlowStyle()
+	local cr, cg, cbCol = ns.GetInterruptCastGlowColorRGB()
+	local th = ns.GetInterruptCastGlowThickness()
+
+	if isSecretNI then
+		if glowFrame.SetAlphaFromBoolean then
+			StartCastbarGlow(cb, glowFrame, engine, cr, cg, cbCol, th)
+			glowFrame:Show()
+			glowFrame:SetAlphaFromBoolean(notInterruptible, 0, 1)
+		else
+			ns.StopCastbarInterruptGlow(cb)
+		end
+	else
+		StartCastbarGlow(cb, glowFrame, engine, cr, cg, cbCol, th)
+		glowFrame:SetAlpha(1)
+		glowFrame:Show()
+	end
+end
+
+function ns.RefreshAllCastbarGlows()
+	for cb in pairs(trackedInterruptCastbars) do
+		local shown = cb and cb.IsShown and cb:IsShown()
+		if not issecretvalue(shown) and shown and ns.IsInterruptCastGlowEnabled() then
+			ns.UpdateCastbarInterruptGlow(cb, cb._brunLastNotInterruptible)
+		else
+			ns.StopCastbarInterruptGlow(cb)
+		end
+	end
 end
 
 function ns.GetMediaList(mediaType)
@@ -478,14 +1204,36 @@ function ns.FetchMedia(mediaType, key)
 	return (mediaType == "font") and DEFAULT_FONT or DEFAULT_TEXTURE
 end
 
-function ns.GetStatusBarTexture()
+function ns.GetStatusBarTexture(category)
 	local opts = ns.GetOptionsDB()
-	return ns.FetchMedia("statusbar", opts.statusBarTexture)
+	local key
+	if category == "health" then
+		key = opts.healthBarTexture
+	elseif category == "power" then
+		key = opts.powerBarTexture
+	elseif category == "castbar" then
+		key = opts.castBarTexture
+	end
+	if type(key) ~= "string" or key == "" then
+		key = opts.statusBarTexture
+	end
+	return ns.FetchMedia("statusbar", key)
 end
 
-function ns.GetFontPath()
+function ns.GetFontPath(category)
 	local opts = ns.GetOptionsDB()
-	return ns.FetchMedia("font", opts.fontName)
+	local key
+	if category == "health" then
+		key = opts.healthBarFont
+	elseif category == "power" then
+		key = opts.powerBarFont
+	elseif category == "castbar" then
+		key = opts.castBarFont
+	end
+	if type(key) ~= "string" or key == "" then
+		key = opts.fontName
+	end
+	return ns.FetchMedia("font", key)
 end
 
 function ns.GetFontFlags()
@@ -534,7 +1282,13 @@ end
 function ns.GetPartyPetSpacing()
 	local spacing = tonumber(ns.GetOptionsDB().partyPetSpacing)
 	if not spacing then return 4 end
-	return math.max(0, math.min(40, math.floor(spacing + 0.5)))
+	return math.max(-40, math.min(60, math.floor(spacing + 0.5)))
+end
+
+function ns.GetPartyPetOffset()
+	local offset = tonumber(ns.GetOptionsDB().partyPetOffset)
+	if not offset then return 0 end
+	return math.max(-40, math.min(40, math.floor(offset + 0.5)))
 end
 
 function ns.GetFadeOutAlpha()
@@ -648,23 +1402,26 @@ function ns.GetSizeLimits(key)
 	return SIZE_LIMITS[key]
 end
 
-function ns.TrackStatusBar(bar)
+function ns.TrackStatusBar(bar, category)
 	if bar then
-		trackedStatusBars[bar] = true
+		trackedStatusBars[bar] = category or "default"
 	end
 	return bar
 end
 
-function ns.TrackBarTexture(tex)
+function ns.TrackBarTexture(tex, category)
 	if tex then
-		trackedBarTextures[tex] = true
+		trackedBarTextures[tex] = category or "default"
 	end
 	return tex
 end
 
-function ns.TrackFontString(fs, baseSize)
+function ns.TrackFontString(fs, baseSize, category)
 	if fs then
-		trackedFontStrings[fs] = baseSize or 12
+		trackedFontStrings[fs] = {
+			size = baseSize or 12,
+			category = category or "default",
+		}
 	end
 	return fs
 end
@@ -688,24 +1445,34 @@ function ns.GetTrackedBackdrops()
 end
 
 function ns.ApplyMedia()
-	local texPath = ns.GetStatusBarTexture()
-	local fontPath = ns.GetFontPath()
+	local texByCat = {
+		default = ns.GetStatusBarTexture(),
+		health = ns.GetStatusBarTexture("health"),
+		power = ns.GetStatusBarTexture("power"),
+		castbar = ns.GetStatusBarTexture("castbar"),
+	}
+	local fontByCat = {
+		default = ns.GetFontPath(),
+		health = ns.GetFontPath("health"),
+		power = ns.GetFontPath("power"),
+		castbar = ns.GetFontPath("castbar"),
+	}
 	local flags = ns.GetFontFlags()
 	local offset = ns.GetFontSizeOffset()
 	local alpha = ns.GetBarAlpha()
 	local borderSize = ns.GetBorderSize()
 
-	ns.TEXTURE = texPath
-	ns.FONT = fontPath
+	ns.TEXTURE = texByCat.default
+	ns.FONT = fontByCat.default
 
-	for bar in pairs(trackedStatusBars) do
+	for bar, cat in pairs(trackedStatusBars) do
 		if bar.SetStatusBarTexture then
-			bar:SetStatusBarTexture(texPath)
+			bar:SetStatusBarTexture(texByCat[cat] or texByCat.default)
 		end
 	end
-	for tex in pairs(trackedBarTextures) do
+	for tex, cat in pairs(trackedBarTextures) do
 		if tex.SetTexture then
-			tex:SetTexture(texPath)
+			tex:SetTexture(texByCat[cat] or texByCat.default)
 		end
 	end
 	for hp in pairs(trackedHealthBars) do
@@ -713,10 +1480,13 @@ function ns.ApplyMedia()
 			hp:SetAlpha(alpha)
 		end
 	end
-	for fs, baseSize in pairs(trackedFontStrings) do
+	for fs, info in pairs(trackedFontStrings) do
 		if fs.SetFont then
+			local baseSize = type(info) == "table" and info.size or info
+			local cat = type(info) == "table" and info.category or "default"
+			local fPath = fontByCat[cat] or fontByCat.default
 			local sz = math.max(7, (baseSize or 12) + offset)
-			if not fs:SetFont(fontPath, sz, flags) then
+			if not fs:SetFont(fPath, sz, flags) then
 				fs:SetFont(DEFAULT_FONT, sz, flags)
 			end
 		end
@@ -751,17 +1521,33 @@ local LIVE_OPTIONS = {
 	enableClickCast = true,
 	enableThreatHighlight = true,
 	threatStyle = true,
+	threatGlowSpeed = true,
+	threatGlowLines = true,
+	threatGlowThickness = true,
+	threatGlowScale = true,
+	threatGlowBorder = true,
 	showTargetThreat = true,
 	targetThreatRawPct = true,
 	desaturateOtherDebuffs = true,
 	highlightExpiringAuras = true,
 	highlightDispellableDebuffs = true,
+	dispelGlowStyle = true,
+	interruptCastGlow = true,
+	interruptCastGlowStyle = true,
+	interruptCastGlowColor = true,
+	interruptCastGlowThickness = true,
 	healthColorMode = true,
 	healthColorPlayerOnly = true,
 	friendlyLevelColor = true,
 	friendlyLevelUseDifficulty = true,
 	statusBarTexture = true,
+	healthBarTexture = true,
+	powerBarTexture = true,
+	castBarTexture = true,
 	fontName = true,
+	healthBarFont = true,
+	powerBarFont = true,
+	castBarFont = true,
 	fontOutline = true,
 	fontSizeOffset = true,
 	barAlpha = true,
@@ -771,6 +1557,12 @@ local LIVE_OPTIONS = {
 	partyDebuffPosition = true,
 	partyPetPosition = true,
 	partyPetSpacing = true,
+	partyPetOffset = true,
+	partyPetWidth = true,
+	partyPetHeight = true,
+	partyPetShowName = true,
+	partyPetShowHealth = true,
+	partyPetShowThreat = true,
 	bossSpacing = true,
 	arenaSpacing = true,
 	raidGroupsPerRow = true,
@@ -805,10 +1597,12 @@ local TAB_OPTION_KEYS = {
 		"partyShowBuffs", "partyShowDebuffs", "partyCastBar",
 		"petShowAura", "petShowDebuffs", "petCastBar",
 		"bossShowBuffs", "bossShowDebuffs", "bossCastBar", "auraSizeOffset",
-		"desaturateOtherDebuffs", "highlightDispellableDebuffs", "highlightExpiringAuras",
+		"desaturateOtherDebuffs", "highlightDispellableDebuffs", "dispelGlowStyle", "highlightExpiringAuras",
+		"interruptCastGlow", "interruptCastGlowStyle", "interruptCastGlowColor", "interruptCastGlowThickness",
 	},
 	party = {
-		"hidePartyInRaid", "showPartyPets", "partyPetPosition", "partyPetSpacing",
+		"hidePartyInRaid", "showPartyPets", "partyPetPosition", "partyPetSpacing", "partyPetOffset",
+		"partyPetShowName", "partyPetShowHealth", "partyPetShowThreat",
 		"showPartyTargets", "partyDebuffPosition", "partySpacing", "rangeAlpha",
 	},
 	raid = {
@@ -823,10 +1617,14 @@ local TAB_OPTION_KEYS = {
 		"healthColorMode", "healthColorPlayerOnly", "friendlyLevelColor", "friendlyLevelUseDifficulty",
 	},
 	threat = {
-		"enableThreatHighlight", "threatStyle", "showTargetThreat", "targetThreatRawPct",
+		"enableThreatHighlight", "threatStyle",
+		"threatGlowSpeed", "threatGlowLines", "threatGlowThickness", "threatGlowScale", "threatGlowBorder",
+		"showTargetThreat", "targetThreatRawPct",
 	},
 	appearance = {
-		"statusBarTexture", "fontName", "fontOutline", "fontSizeOffset", "barAlpha", "borderSize", "smoothBars",
+		"statusBarTexture", "healthBarTexture", "powerBarTexture", "castBarTexture",
+		"fontName", "healthBarFont", "powerBarFont", "castBarFont",
+		"fontOutline", "fontSizeOffset", "barAlpha", "borderSize", "smoothBars",
 	},
 	profiles = {},
 }
@@ -1049,11 +1847,13 @@ function ns.ToggleConfigGUI()
 	local version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version"))
 		or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Version"))
 	if version and version ~= "" then
+		local verLabel = version:find("@", 1, true) and "dev"
+			or (version:match("^[vV]") and version or ("v" .. version))
 		local verText = headerBar:CreateFontString(nil, "OVERLAY")
 		verText:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
 		verText:SetPoint("LEFT", title, "RIGHT", 8, -1)
 		verText:SetTextColor(0.55, 0.55, 0.6)
-		verText:SetText("v" .. version)
+		verText:SetText(verLabel)
 	end
 
 	local closeBtn = CreateFrame("Button", nil, headerBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -1590,6 +2390,11 @@ function ns.ToggleConfigGUI()
 			end
 		end)
 
+		function slider:SetLabel(text)
+			cfg.label = text
+			lbl:SetText(text or "")
+		end
+
 		return slider
 	end
 
@@ -1691,23 +2496,33 @@ function ns.ToggleConfigGUI()
 		for i = 1, VISIBLE_ROWS do
 			local row = dropdownRows[i]
 			local key = dropdownItems[dropdownOffset + i]
-			if key then
+			if key ~= nil then
 				row._key = key
-				local isSelected = (key == dropdownSelectedKey)
+				local isSelected = (key == (dropdownSelectedKey or ""))
 				row.activeBg:SetShown(isSelected)
+				local opts = ns.GetOptionsDB()
+				local defKey = (dropdownMediaType == "statusbar") and (opts.statusBarTexture or "oUF_Brun") or (opts.fontName or "oUF_Brun")
+				local fetchKey = (key == "") and defKey or key
+				local dispLabel = (key == "") and ("Use Default (" .. defKey .. ")") or key
 				if dropdownMediaType == "statusbar" then
-					row.previewBar:SetTexture(ns.FetchMedia("statusbar", key))
+					row.previewBar:SetTexture(ns.FetchMedia("statusbar", fetchKey))
 					row.previewBar:SetVertexColor(isSelected and 1 or 0.35, isSelected and 0.56 or 0.52, isSelected and 0.12 or 0.68, 0.55)
 					row.previewBar:Show()
 					row.label:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
 				else
 					row.previewBar:Hide()
-					if not row.label:SetFont(ns.FetchMedia("font", key), SMALL_FONT_SIZE, "OUTLINE") then
+					if not row.label:SetFont(ns.FetchMedia("font", fetchKey), SMALL_FONT_SIZE, "OUTLINE") then
 						row.label:SetFont(DEFAULT_FONT, SMALL_FONT_SIZE, "OUTLINE")
 					end
 				end
-				row.label:SetText(key)
-				row.label:SetTextColor(isSelected and 1 or 0.92, isSelected and 0.84 or 0.92, isSelected and 0.45 or 0.95)
+				row.label:SetText(dispLabel)
+				if isSelected then
+					row.label:SetTextColor(1, 0.84, 0.45)
+				elseif key == "" then
+					row.label:SetTextColor(0.74, 0.84, 0.96)
+				else
+					row.label:SetTextColor(0.92, 0.92, 0.95)
+				end
 				row:Show()
 			else
 				row._key = nil
@@ -1750,7 +2565,7 @@ function ns.ToggleConfigGUI()
 		row:SetScript("OnEnter", function() hoverBg:Show() end)
 		row:SetScript("OnLeave", function() hoverBg:Hide() end)
 		row:SetScript("OnClick", function(self)
-			if self._key and dropdownOnSelect then
+			if self._key ~= nil and dropdownOnSelect then
 				local chosen = self._key
 				local cb = dropdownOnSelect
 				CloseMediaDropdown()
@@ -1765,19 +2580,27 @@ function ns.ToggleConfigGUI()
 		RefreshMediaDropdownRows()
 	end)
 
-	local function OpenMediaDropdown(anchorBtn, mediaType, currentKey, onSelect)
+	local function OpenMediaDropdown(anchorBtn, mediaType, currentKey, onSelect, allowDefault, alignRight)
 		if dropdownCloseOverlay:IsShown() and dropdownAnchor == anchorBtn then
 			CloseMediaDropdown()
 			return
 		end
 		dropdownAnchor = anchorBtn
 		dropdownMediaType = mediaType
-		dropdownSelectedKey = currentKey
+		dropdownSelectedKey = currentKey or ""
 		dropdownOnSelect = onSelect
-		dropdownItems = ns.GetMediaList(mediaType)
+		local rawList = ns.GetMediaList(mediaType)
+		if allowDefault then
+			dropdownItems = { "" }
+			for _, k in ipairs(rawList) do
+				table.insert(dropdownItems, k)
+			end
+		else
+			dropdownItems = rawList
+		end
 		dropdownOffset = 0
 		for idx, itemKey in ipairs(dropdownItems) do
-			if itemKey == currentKey then
+			if itemKey == dropdownSelectedKey then
 				dropdownOffset = math.max(0, idx - 4)
 				break
 			end
@@ -1785,7 +2608,11 @@ function ns.ToggleConfigGUI()
 		local listH = math.min(VISIBLE_ROWS, math.max(1, #dropdownItems)) * 22 + 10
 		mediaDropdown:SetSize(244, listH)
 		mediaDropdown:ClearAllPoints()
-		mediaDropdown:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -2)
+		if alignRight then
+			mediaDropdown:SetPoint("TOPRIGHT", anchorBtn, "BOTTOMRIGHT", 0, -2)
+		else
+			mediaDropdown:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -2)
+		end
 		RefreshMediaDropdownRows()
 		if choiceDropdown then choiceDropdown:Hide() end
 		mediaDropdown:Show()
@@ -2235,8 +3062,16 @@ function ns.ToggleConfigGUI()
 			local function StepBy(delta)
 				local nextVal = math.max(lim.min, math.min(lim.max, ns.GetSize(key) + delta))
 				ns.GetOptionsDB()[key] = nextVal
-				reloadNeeded = true
-				UpdateReloadHint()
+				if LIVE_OPTIONS[key] then
+					if key == "partyPetWidth" or key == "partyPetHeight" then
+						if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
+						if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
+						if pageRefreshers.party then pageRefreshers.party() end
+					end
+				else
+					reloadNeeded = true
+					UpdateReloadHint()
+				end
 				if onAfterChange then onAfterChange(nextVal) end
 				if pageRefreshers.sizing then pageRefreshers.sizing() end
 			end
@@ -2264,7 +3099,11 @@ function ns.ToggleConfigGUI()
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(string.format("%d - %d px  (Default: %d px)", lim.min, lim.max, lim.def), 1, 0.82, 0)
 				GameTooltip:AddLine(string.format("Click: +/-%d px  |  Shift-Click: +/-%d px  |  Scroll: +/-1 px", normalStep, shiftStep), 0.85, 0.85, 0.9, true)
-				GameTooltip:AddLine("Requires Reload UI to apply frame layout.", 0.9, 0.65, 0.3)
+				if LIVE_OPTIONS[key] then
+					GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
+				else
+					GameTooltip:AddLine("Requires Reload UI to apply frame layout.", 0.9, 0.65, 0.3)
+				end
 				GameTooltip:Show()
 			end
 			local function HideTip() GameTooltip:Hide() end
@@ -2379,7 +3218,7 @@ function ns.ToggleConfigGUI()
 	-- Page 4: Auras & Casts
 	do
 		local p = pages.auras
-		local card1 = CreateCard(p, "Unit Auras & Castbars", 214, 6)
+		local card1 = CreateCard(p, "Unit Auras & Castbars", 180, 4)
 
 		local colBuffsX, colDebuffsX, colCastX = 205, 285, 365
 		local colHeaders = {
@@ -2393,9 +3232,9 @@ function ns.ToggleConfigGUI()
 			fs:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
 			fs:SetTextColor(0.65, 0.65, 0.72)
 			if ch.align == "LEFT" then
-				fs:SetPoint("TOPLEFT", ch.x, -33)
+				fs:SetPoint("TOPLEFT", ch.x, -29)
 			else
-				fs:SetPoint("TOP", card1, "TOPLEFT", ch.x, -33)
+				fs:SetPoint("TOP", card1, "TOPLEFT", ch.x, -29)
 			end
 			fs:SetText(ch.text)
 		end
@@ -2409,12 +3248,12 @@ function ns.ToggleConfigGUI()
 			{ unit = "Boss", buffs = "bossShowBuffs", debuffs = "bossShowDebuffs", cast = "bossCastBar" },
 		}
 		for idx, r in ipairs(matrixRows) do
-			local rowY = 52 + (idx - 1) * 26
+			local rowY = 44 + (idx - 1) * 22
 			if idx % 2 == 1 then
 				local stripe = card1:CreateTexture(nil, "BACKGROUND")
 				stripe:SetPoint("TOPLEFT", 10, -rowY + 2)
 				stripe:SetPoint("TOPRIGHT", -10, -rowY + 2)
-				stripe:SetHeight(24)
+				stripe:SetHeight(21)
 				stripe:SetColorTexture(1, 1, 1, 0.025)
 			end
 
@@ -2429,36 +3268,204 @@ function ns.ToggleConfigGUI()
 			CreateMatrixCell(card1, r.cast, "Show " .. r.unit .. " Castbar", colCastX, rowY)
 		end
 
-		local card2 = CreateCard(p, "Aura Filtering & Highlights", 138, 226)
-		local auraExtras = {
-			{ key = "desaturateOtherDebuffs", label = "Prioritize Player Debuffs & Desaturate Others", tip = "Sort your debuffs first on Target/Boss and grey out others' debuffs." },
-			{ key = "highlightDispellableDebuffs", label = "Highlight Dispellable Debuffs (Player Class)", tip = "Border-highlight and prioritize debuffs your class can dispel." },
-			{ key = "highlightExpiringAuras", label = "Highlight Expiring Timers (<=10s / <=5s)", tip = "Turn aura countdown timers yellow at <=10s and red at <=5s." },
+		local card2 = CreateCard(p, "Aura Filtering, Glows & Casts", 184, 188)
+		local r1 = CreateToggleRow(card2, {
+			key = "desaturateOtherDebuffs",
+			label = "Prioritize Player Debuffs & Desaturate Others",
+			tip = "Sort your debuffs first on Target/Boss and grey out others' debuffs.",
+		}, 1)
+		r1:ClearAllPoints()
+		r1:SetPoint("TOPLEFT", 8, -29)
+		r1:SetPoint("TOPRIGHT", -8, -29)
+
+		local dispelRow = CreateToggleRow(card2, {
+			key = "highlightDispellableDebuffs",
+			label = "Highlight Dispellable Debuffs (Player Class)",
+			tip = "Border-highlight and prioritize debuffs your class can dispel.",
+		}, 2)
+		dispelRow:ClearAllPoints()
+		dispelRow:SetPoint("TOPLEFT", 8, -50)
+		dispelRow:SetPoint("TOPRIGHT", -8, -50)
+		dispelRow:HookScript("OnClick", function()
+			if pageRefreshers.auras then pageRefreshers.auras() end
+		end)
+
+		local dispelGlowLbl = card2:CreateFontString(nil, "OVERLAY")
+		dispelGlowLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		dispelGlowLbl:SetPoint("TOPLEFT", 30, -75)
+		dispelGlowLbl:SetText("Dispellable Debuff Glow")
+
+		local dispelLiveBadge = card2:CreateFontString(nil, "OVERLAY")
+		dispelLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		dispelLiveBadge:SetPoint("TOPRIGHT", -14, -76)
+		dispelLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		dispelLiveBadge:SetText("LIVE")
+
+		local dispelBtns = {}
+		local dispelDefs = {
+			{ id = "none", label = "Off", w = 36 },
+			{ id = "pixel", label = "Pixel", w = 44 },
+			{ id = "button", label = "Button", w = 50 },
+			{ id = "autocast", label = "Autocast", w = 62 },
 		}
-		for i, def in ipairs(auraExtras) do
-			CreateToggleRow(card2, def, i)
+		for i = #dispelDefs, 1, -1 do
+			local def = dispelDefs[i]
+			local b = CreateActionButton(card2, def.label, def.w, 19, function()
+				if ns.GetOptionsDB().highlightDispellableDebuffs == false then return end
+				ns.GetOptionsDB().dispelGlowStyle = def.id
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+			end)
+			if i == #dispelDefs then
+				b:SetPoint("RIGHT", dispelLiveBadge, "LEFT", -8, 0)
+			else
+				b:SetPoint("RIGHT", dispelBtns[i + 1], "LEFT", -4, 0)
+			end
+			b:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine("Dispellable Debuff Glow: " .. def.label, 1, 0.82, 0)
+				GameTooltip:AddLine("Adds an animated glow around dispellable debuffs colored by Magic/Curse/Poison/Disease.", 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+				GameTooltip:Show()
+			end)
+			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			b.glowId = def.id
+			dispelBtns[i] = b
 		end
 
+		local r4 = CreateToggleRow(card2, {
+			key = "highlightExpiringAuras",
+			label = "Highlight Expiring Timers (<=10s / <=5s)",
+			tip = "Turn aura countdown timers yellow at <=10s and red at <=5s.",
+		}, 4)
+		r4:ClearAllPoints()
+		r4:SetPoint("TOPLEFT", 8, -94)
+		r4:SetPoint("TOPRIGHT", -8, -94)
+
+		local r5 = CreateToggleRow(card2, {
+			key = "interruptCastGlow",
+			label = "Glow Interruptible Castbars (Enemy Target / Focus / Boss)",
+			tip = "Outline interruptible enemy castbars with a configurable LibCustomGlow-1.0 effect (never shown on Pet, Party, or Player castbars).",
+		}, 5)
+		r5:ClearAllPoints()
+		r5:SetPoint("TOPLEFT", 8, -115)
+		r5:SetPoint("TOPRIGHT", -8, -115)
+		r5:HookScript("OnClick", function()
+			if pageRefreshers.auras then pageRefreshers.auras() end
+		end)
+
+		local castColorSwatch = CreateFrame("Button", nil, card2, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		castColorSwatch:SetSize(16, 16)
+		castColorSwatch:SetPoint("TOPLEFT", 28, -139)
+		StyleFlatBox(castColorSwatch, 0.05, 0.05, 0.07, 1, 0.34, 0.34, 0.40, 1)
+		castColorSwatch:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+		local castColorTex = castColorSwatch:CreateTexture(nil, "ARTWORK")
+		castColorTex:SetPoint("TOPLEFT", 2, -2)
+		castColorTex:SetPoint("BOTTOMRIGHT", -2, 2)
+		castColorTex:SetTexture(TEXTURE)
+
+		castColorSwatch:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("Interruptible Cast Glow Color", 1, 0.82, 0)
+			GameTooltip:AddLine("Left-Click: Pick glow color (applies live).", 0.85, 0.85, 0.9)
+			GameTooltip:AddLine("Right-Click: Reset to default cyan (#40D9FF).", 0.7, 0.7, 0.78)
+			GameTooltip:Show()
+		end)
+		castColorSwatch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		castColorSwatch:SetScript("OnClick", function(_, button)
+			if not ns.IsInterruptCastGlowEnabled() then return end
+			local opts = ns.GetOptionsDB()
+			if button == "RightButton" then
+				opts.interruptCastGlowColor = "40d9ff"
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+				return
+			end
+			local prevHex = opts.interruptCastGlowColor
+			local sr, sg, sb = ns.GetInterruptCastGlowColorRGB()
+			OpenColorPicker(sr, sg, sb, function(nr, ng, nb)
+				opts.interruptCastGlowColor = string.format(
+					"%02x%02x%02x",
+					math.floor(nr * 255 + 0.5),
+					math.floor(ng * 255 + 0.5),
+					math.floor(nb * 255 + 0.5)
+				)
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+			end, function()
+				opts.interruptCastGlowColor = prevHex
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+			end)
+		end)
+
+		local castStyleBtns = {}
+		local castStyleDefs = {
+			{ id = "pixel", label = "Pixel", w = 42 },
+			{ id = "autocast", label = "Auto", w = 42 },
+			{ id = "button", label = "Button", w = 48 },
+			{ id = "proc", label = "Proc", w = 40 },
+		}
+		for i, def in ipairs(castStyleDefs) do
+			local b = CreateActionButton(card2, def.label, def.w, 19, function()
+				if not ns.IsInterruptCastGlowEnabled() then return end
+				ns.GetOptionsDB().interruptCastGlowStyle = def.id
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+			end)
+			if i == 1 then
+				b:SetPoint("LEFT", castColorSwatch, "RIGHT", 6, 0)
+			else
+				b:SetPoint("LEFT", castStyleBtns[i - 1], "RIGHT", 3, 0)
+			end
+			b.castStyleId = def.id
+			castStyleBtns[i] = b
+		end
+
+		local castThickBtns = {}
+		for i = 1, 3 do
+			local b = CreateActionButton(card2, i .. "px", 28, 19, function()
+				if not ns.IsInterruptCastGlowEnabled() then return end
+				ns.GetOptionsDB().interruptCastGlowThickness = i
+				ns.ApplySavedOptions()
+				if pageRefreshers.auras then pageRefreshers.auras() end
+			end)
+			if i == 1 then
+				b:SetPoint("LEFT", castStyleBtns[#castStyleBtns], "RIGHT", 6, 0)
+			else
+				b:SetPoint("LEFT", castThickBtns[i - 1], "RIGHT", 2, 0)
+			end
+			b.castThickVal = i
+			castThickBtns[i] = b
+		end
+
+		local castLiveBadge = card2:CreateFontString(nil, "OVERLAY")
+		castLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		castLiveBadge:SetPoint("TOPRIGHT", -14, -141)
+		castLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		castLiveBadge:SetText("LIVE")
+
 		local auraDiv = card2:CreateTexture(nil, "BORDER")
-		auraDiv:SetPoint("TOPLEFT", 12, -104)
-		auraDiv:SetPoint("TOPRIGHT", -12, -104)
+		auraDiv:SetPoint("TOPLEFT", 12, -159)
+		auraDiv:SetPoint("TOPRIGHT", -12, -159)
 		auraDiv:SetHeight(1)
 		auraDiv:SetColorTexture(1, 1, 1, 0.06)
 
 		local auraSizeLbl = card2:CreateFontString(nil, "OVERLAY")
 		auraSizeLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		auraSizeLbl:SetPoint("TOPLEFT", 14, -114)
+		auraSizeLbl:SetPoint("TOPLEFT", 14, -165)
 		auraSizeLbl:SetTextColor(0.92, 0.92, 0.95)
 		auraSizeLbl:SetText("Aura Icon Size Adjust (Reload)")
 
-		local auraSizePlus = CreateActionButton(card2, "+", 26, 20, function()
+		local auraSizePlus = CreateActionButton(card2, "+", 26, 18, function()
 			ns.GetOptionsDB().auraSizeOffset = math.min(8, ns.GetAuraSizeOffset() + 1)
 			reloadNeeded = true
 			UpdateReloadHint()
 			if ns.ApplyTestDebuffs then ns.ApplyTestDebuffs() end
 			if pageRefreshers.auras then pageRefreshers.auras() end
 		end)
-		auraSizePlus:SetPoint("TOPRIGHT", -14, -110)
+		auraSizePlus:SetPoint("TOPRIGHT", -14, -163)
 
 		local auraSizeVal = card2:CreateFontString(nil, "OVERLAY")
 		auraSizeVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
@@ -2467,7 +3474,7 @@ function ns.ToggleConfigGUI()
 		auraSizeVal:SetJustifyH("CENTER")
 		auraSizeVal:SetTextColor(1, 0.84, 0.45)
 
-		local auraSizeMinus = CreateActionButton(card2, "-", 26, 20, function()
+		local auraSizeMinus = CreateActionButton(card2, "-", 26, 18, function()
 			ns.GetOptionsDB().auraSizeOffset = math.max(-6, ns.GetAuraSizeOffset() - 1)
 			reloadNeeded = true
 			UpdateReloadHint()
@@ -2485,39 +3492,155 @@ function ns.ToggleConfigGUI()
 			else
 				auraSizeVal:SetText(off .. " px")
 			end
+			local dispelOn = (ns.GetOptionsDB().highlightDispellableDebuffs ~= false)
+			local gStyle = ns.GetDispelGlowStyle()
+			dispelGlowLbl:SetTextColor(dispelOn and 0.92 or 0.45, dispelOn and 0.92 or 0.45, dispelOn and 0.95 or 0.50)
+			dispelLiveBadge:SetAlpha(dispelOn and 1 or 0.4)
+			for _, b in ipairs(dispelBtns) do
+				b:SetActive(dispelOn and b.glowId == gStyle)
+				b:SetAlpha(dispelOn and 1 or 0.45)
+			end
+
+			local castOn = ns.IsInterruptCastGlowEnabled()
+			local cStyle = ns.GetInterruptCastGlowStyle()
+			local cThick = ns.GetInterruptCastGlowThickness()
+			local cr, cg, cbCol = ns.GetInterruptCastGlowColorRGB()
+			castColorTex:SetVertexColor(cr, cg, cbCol, 1)
+			castColorSwatch:SetAlpha(castOn and 1 or 0.45)
+			castLiveBadge:SetAlpha(castOn and 1 or 0.4)
+			for _, b in ipairs(castStyleBtns) do
+				b:SetActive(castOn and b.castStyleId == cStyle)
+				b:SetAlpha(castOn and 1 or 0.45)
+			end
+			local thActive = castOn and (cStyle == "pixel")
+			for _, b in ipairs(castThickBtns) do
+				b:SetActive(thActive and b.castThickVal == cThick)
+				b:SetAlpha(thActive and 1 or 0.45)
+			end
 		end
 	end
 
 	-- Page 5: Party
 	do
 		local p = pages.party
-		local card1 = CreateCard(p, "Party Layout & Sub-Frames", 268, 6)
-		CreateToggleRow(card1, {
+		local card1 = CreateCard(p, "Party Layout & Debuffs", 154, 4)
+		local pHideRow = CreateToggleRow(card1, {
 			key = "hidePartyInRaid",
 			label = "Hide Party Frames when in a Raid",
 			tip = "Hide the 4-member party stack automatically while in a raid group.",
 		}, 1)
+		pHideRow:ClearAllPoints()
+		pHideRow:SetPoint("TOPLEFT", 8, -29)
+		pHideRow:SetPoint("TOPRIGHT", -8, -29)
 
-		local petRow = CreateToggleRow(card1, {
+		local pTargetRow = CreateToggleRow(card1, {
+			key = "showPartyTargets",
+			label = "Show Party Targets (party1target-4target)",
+			tip = "Display each party member's current target beside their frame.",
+		}, 2)
+		pTargetRow:ClearAllPoints()
+		pTargetRow:SetPoint("TOPLEFT", 8, -50)
+		pTargetRow:SetPoint("TOPRIGHT", -8, -50)
+
+		local posLbl = card1:CreateFontString(nil, "OVERLAY")
+		posLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		posLbl:SetPoint("TOPLEFT", 14, -75)
+		posLbl:SetTextColor(0.92, 0.92, 0.95)
+		posLbl:SetText("Party Debuffs Position")
+
+		local posLive = card1:CreateFontString(nil, "OVERLAY")
+		posLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		posLive:SetPoint("TOPRIGHT", -14, -76)
+		posLive:SetTextColor(0.35, 0.78, 0.45)
+		posLive:SetText("LIVE")
+
+		local function MakePosBtn(id, label, tip)
+			local b = CreateActionButton(card1, label, 64, 19, function()
+				ns.GetOptionsDB().partyDebuffPosition = id
+				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
+				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
+				if pageRefreshers.party then pageRefreshers.party() end
+			end)
+			b:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine("Party Debuffs: " .. label, 1, 0.82, 0)
+				GameTooltip:AddLine(tip, 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
+				GameTooltip:Show()
+			end)
+			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			return b
+		end
+
+		local posBelowBtn = MakePosBtn("below", "Below", "Anchor party debuffs underneath each party frame.")
+		posBelowBtn:SetPoint("RIGHT", posLive, "LEFT", -10, 0)
+
+		local posRightBtn = MakePosBtn("right", "Right", "Anchor party debuffs vertically centered on the right of each party frame for tighter vertical spacing.")
+		posRightBtn:SetPoint("RIGHT", posBelowBtn, "LEFT", -6, 0)
+
+		local spacingSlider = CreateFlatSlider(card1, {
+			label = "Party Spacing",
+			yOffset = 96,
+			xLeft = 14,
+			xRight = -214,
+			minVal = 0,
+			maxVal = 120,
+			step = 1,
+			minText = "0 px",
+			maxText = "120 px",
+			formatVal = function(v) return v .. " px" end,
+			tip = "Vertical gap in pixels between party frames (0-120 px). Applies live out of combat (works with Test Frames).",
+			onChanged = function(v)
+				ns.GetOptionsDB().partySpacing = v
+				if ns.ApplyPartySpacing then
+					ns.ApplyPartySpacing()
+				end
+			end,
+		})
+
+		local rangeSlider = CreateFlatSlider(card1, {
+			label = "Out-of-Range Opacity",
+			yOffset = 96,
+			divider = false,
+			xLeft = 214,
+			xRight = -14,
+			minVal = 20,
+			maxVal = 90,
+			step = 5,
+			minText = "20%",
+			maxText = "90%",
+			formatVal = function(v) return string.format("%d%%", v) end,
+			tip = "Opacity of Party and Raid frames when a unit is out of range.",
+			onChanged = function(v)
+				ns.GetOptionsDB().rangeAlpha = v / 100
+				if ns.ApplyRangeAlpha then
+					ns.ApplyRangeAlpha()
+				end
+			end,
+		})
+
+		local card2 = CreateCard(p, "Party Pets", 156, 162)
+
+		local petRow = CreateToggleRow(card2, {
 			key = "showPartyPets",
 			label = "Show Party Pets",
 			tip = "Display pet health bars for party members who have an active pet.",
-		}, 2)
+		}, 1)
 		petRow:ClearAllPoints()
-		petRow:SetPoint("TOPLEFT", 8, -56)
-		petRow:SetPoint("TOPRIGHT", -200, -56)
+		petRow:SetPoint("TOPLEFT", 8, -29)
+		petRow:SetPoint("TOPRIGHT", -200, -29)
 		petRow:HookScript("OnClick", function()
 			if pageRefreshers.party then pageRefreshers.party() end
 		end)
 
-		local petPosLive = card1:CreateFontString(nil, "OVERLAY")
+		local petPosLive = card2:CreateFontString(nil, "OVERLAY")
 		petPosLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		petPosLive:SetPoint("TOPRIGHT", -14, -62)
+		petPosLive:SetPoint("TOPRIGHT", -14, -34)
 		petPosLive:SetTextColor(0.35, 0.78, 0.45)
 		petPosLive:SetText("LIVE")
 
 		local function MakePetPosBtn(id, label, w, tip)
-			local b = CreateActionButton(card1, label, w, 20, function()
+			local b = CreateActionButton(card2, label, w, 19, function()
 				ns.GetOptionsDB().partyPetPosition = id
 				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
 				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
@@ -2543,87 +3666,114 @@ function ns.ToggleConfigGUI()
 		local petBelowBtn = MakePetPosBtn("below", "Below", 50, "Anchor party pet frames underneath each party frame.")
 		petBelowBtn:SetPoint("RIGHT", petRightBtn, "LEFT", -4, 0)
 
-		CreateToggleRow(card1, {
-			key = "showPartyTargets",
-			label = "Show Party Targets (party1target-4target)",
-			tip = "Display each party member's current target beside their frame.",
-		}, 3)
+		local function MakeLivePetSizeStepper(xLeft, labelText, key, normalStep, shiftStep)
+			local lim = ns.GetSizeLimits and ns.GetSizeLimits(key) or { min = 10, max = 240, def = 60 }
+			local lbl = card2:CreateFontString(nil, "OVERLAY")
+			lbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			lbl:SetPoint("TOPLEFT", xLeft, -57)
+			lbl:SetTextColor(0.92, 0.92, 0.95)
+			lbl:SetText(labelText)
 
-		local posDiv = card1:CreateTexture(nil, "BORDER")
-		posDiv:SetPoint("TOPLEFT", 12, -106)
-		posDiv:SetPoint("TOPRIGHT", -12, -106)
-		posDiv:SetHeight(1)
-		posDiv:SetColorTexture(1, 1, 1, 0.06)
-
-		local posLbl = card1:CreateFontString(nil, "OVERLAY")
-		posLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		posLbl:SetPoint("TOPLEFT", 14, -114)
-		posLbl:SetTextColor(0.92, 0.92, 0.95)
-		posLbl:SetText("Party Debuffs Position")
-
-		local posLive = card1:CreateFontString(nil, "OVERLAY")
-		posLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		posLive:SetPoint("TOPRIGHT", -14, -115)
-		posLive:SetTextColor(0.35, 0.78, 0.45)
-		posLive:SetText("LIVE")
-
-		local function MakePosBtn(id, label, tip)
-			local b = CreateActionButton(card1, label, 64, 20, function()
-				ns.GetOptionsDB().partyDebuffPosition = id
-				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
+			local function Step(delta)
+				if ns.GetOptionsDB().showPartyPets == false then return end
+				ns.GetOptionsDB()[key] = math.max(lim.min, math.min(lim.max, ns.GetSize(key) + delta))
 				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
+				if ns.ApplyPartyDebuffPosition then ns.ApplyPartyDebuffPosition() end
+				if pageRefreshers.party then pageRefreshers.party() end
+				if pageRefreshers.sizing then pageRefreshers.sizing() end
+			end
+
+			local minus = CreateActionButton(card2, "-", 20, 18, function()
+				Step(-(IsShiftKeyDown() and shiftStep or normalStep))
+			end)
+			minus:SetPoint("TOPLEFT", xLeft + 52, -55)
+
+			local valFs = card2:CreateFontString(nil, "OVERLAY")
+			valFs:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			valFs:SetWidth(40)
+			valFs:SetPoint("LEFT", minus, "RIGHT", 4, 0)
+			valFs:SetJustifyH("CENTER")
+			valFs:SetTextColor(1, 0.84, 0.45)
+
+			local plus = CreateActionButton(card2, "+", 20, 18, function()
+				Step(IsShiftKeyDown() and shiftStep or normalStep)
+			end)
+			plus:SetPoint("LEFT", valFs, "RIGHT", 4, 0)
+
+			local function ShowTip(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(string.format("Party Pet %s (%d - %d px, Default: %d px)", labelText, lim.min, lim.max, lim.def), 1, 0.82, 0)
+				GameTooltip:AddLine(string.format("Click: +/-%d px  |  Shift-Click: +/-%d px", normalStep, shiftStep), 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
+				GameTooltip:Show()
+			end
+			local function HideTip() GameTooltip:Hide() end
+			minus:HookScript("OnEnter", ShowTip)
+			minus:HookScript("OnLeave", HideTip)
+			plus:HookScript("OnEnter", ShowTip)
+			plus:HookScript("OnLeave", HideTip)
+
+			return { lbl = lbl, minus = minus, plus = plus, valFs = valFs }
+		end
+
+		local petWCtrl = MakeLivePetSizeStepper(14, "Width", "partyPetWidth", 2, 10)
+		local petHCtrl = MakeLivePetSizeStepper(214, "Height", "partyPetHeight", 1, 5)
+
+		local petDispLbl = card2:CreateFontString(nil, "OVERLAY")
+		petDispLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		petDispLbl:SetPoint("TOPLEFT", 14, -81)
+		petDispLbl:SetTextColor(0.92, 0.92, 0.95)
+		petDispLbl:SetText("Display")
+
+		local petDispLive = card2:CreateFontString(nil, "OVERLAY")
+		petDispLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		petDispLive:SetPoint("TOPRIGHT", -14, -82)
+		petDispLive:SetTextColor(0.35, 0.78, 0.45)
+		petDispLive:SetText("LIVE")
+
+		local petDispDefs = {
+			{ key = "partyPetShowName", label = "Name", w = 58, tip = "Show pet names on party pet frames." },
+			{ key = "partyPetShowHealth", label = "Health", w = 64, tip = "Show health percentage / status on party pet frames." },
+			{ key = "partyPetShowThreat", label = "Threat", w = 64, tip = "Show aggro/threat indicators on party pet frames (requires Threat Highlight enabled in Aggro & Threat)." },
+		}
+		local petDispBtns = {}
+		for i, def in ipairs(petDispDefs) do
+			local b = CreateActionButton(card2, def.label, def.w, 19, function()
+				local opts = ns.GetOptionsDB()
+				if opts.showPartyPets == false then return end
+				opts[def.key] = not (opts[def.key] == true)
+				ns.ApplySavedOptions()
 				if pageRefreshers.party then pageRefreshers.party() end
 			end)
+			if i == 1 then
+				b:SetPoint("TOPLEFT", 66, -78)
+			else
+				b:SetPoint("LEFT", petDispBtns[i - 1], "RIGHT", 6, 0)
+			end
 			b:HookScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
-				GameTooltip:AddLine("Party Debuffs: " .. label, 1, 0.82, 0)
-				GameTooltip:AddLine(tip, 0.85, 0.85, 0.9, true)
-				GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
+				GameTooltip:AddLine("Party Pet " .. def.label, 1, 0.82, 0)
+				GameTooltip:AddLine(def.tip, 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
 				GameTooltip:Show()
 			end)
 			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
-			return b
+			b.optKey = def.key
+			petDispBtns[i] = b
 		end
 
-		local posBelowBtn = MakePosBtn("below", "Below", "Anchor party debuffs underneath each party frame.")
-		posBelowBtn:SetPoint("RIGHT", posLive, "LEFT", -10, 0)
-
-		local posRightBtn = MakePosBtn("right", "Right", "Anchor party debuffs vertically centered on the right of each party frame for tighter vertical spacing.")
-		posRightBtn:SetPoint("RIGHT", posBelowBtn, "LEFT", -6, 0)
-
-		local spacingSlider = CreateFlatSlider(card1, {
-			label = "Party Spacing",
-			yOffset = 138,
+		local petSpacingSlider = CreateFlatSlider(card2, {
+			label = "Pet X Gap",
+			yOffset = 100,
 			xLeft = 14,
 			xRight = -214,
-			minVal = 0,
-			maxVal = 120,
+			minVal = -40,
+			maxVal = 60,
 			step = 1,
-			minText = "0 px",
-			maxText = "120 px",
+			minText = "-40 px",
+			maxText = "60 px",
 			formatVal = function(v) return v .. " px" end,
-			tip = "Vertical gap in pixels between party frames (0-120 px). Applies live out of combat (works with Test Frames).",
-			onChanged = function(v)
-				ns.GetOptionsDB().partySpacing = v
-				if ns.ApplyPartySpacing then
-					ns.ApplyPartySpacing()
-				end
-			end,
-		})
-
-		local petSpacingSlider = CreateFlatSlider(card1, {
-			label = "Pet Spacing",
-			yOffset = 138,
-			divider = false,
-			xLeft = 214,
-			xRight = -14,
-			minVal = 0,
-			maxVal = 40,
-			step = 1,
-			minText = "0 px",
-			maxText = "40 px",
-			formatVal = function(v) return v .. " px" end,
-			tip = "Gap in pixels between each party frame (or portrait) and its party pet (0-40 px). Applies live out of combat (works with Test Frames).",
+			tip = "Primary distance between each party frame and its party pet (-40 to 60 px). Adjusts horizontal gap on Right/Left or vertical gap on Below.",
 			disabledTip = "Requires 'Show Party Pets' to be enabled.",
 			onChanged = function(v)
 				ns.GetOptionsDB().partyPetSpacing = v
@@ -2632,43 +3782,37 @@ function ns.ToggleConfigGUI()
 			end,
 		})
 
-		local rangeSlider = CreateFlatSlider(card1, {
-			label = "Out-of-Range Opacity (Party & Raid)",
-			yOffset = 198,
-			minVal = 20,
-			maxVal = 90,
-			step = 5,
-			minText = "20%",
-			maxText = "90%",
-			formatVal = function(v) return string.format("%d%%", v) end,
-			tip = "Opacity of Party and Raid frames when a unit is out of range.",
+		local petOffsetSlider = CreateFlatSlider(card2, {
+			label = "Pet Y Offset",
+			yOffset = 100,
+			divider = false,
+			xLeft = 214,
+			xRight = -14,
+			minVal = -40,
+			maxVal = 40,
+			step = 1,
+			minText = "-40 px",
+			maxText = "40 px",
+			formatVal = function(v) return v .. " px" end,
+			tip = "Cross-axis alignment offset for party pets (-40 to 40 px). Adjusts vertical position on Right/Left or horizontal offset on Below.",
+			disabledTip = "Requires 'Show Party Pets' to be enabled.",
 			onChanged = function(v)
-				ns.GetOptionsDB().rangeAlpha = v / 100
-				if ns.ApplyRangeAlpha then
-					ns.ApplyRangeAlpha()
-				end
+				ns.GetOptionsDB().partyPetOffset = v
+				if ns.ApplyPartyPetPosition then ns.ApplyPartyPetPosition() end
 			end,
 		})
 
-		local card2 = CreateCard(p, "Healing & Click-Casting", 68, 280)
-		local clickCastStatusText = card2:CreateFontString(nil, "OVERLAY")
-		clickCastStatusText:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		clickCastStatusText:SetPoint("TOPLEFT", 14, -33)
-		clickCastStatusText:SetPoint("RIGHT", -186, 0)
+		local card3 = CreateCard(p, "Healing & Click-Casting", 50, 322)
+		local clickCastStatusText = card3:CreateFontString(nil, "OVERLAY")
+		clickCastStatusText:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		clickCastStatusText:SetPoint("TOPLEFT", 14, -29)
+		clickCastStatusText:SetPoint("RIGHT", -174, 0)
 		clickCastStatusText:SetJustifyH("LEFT")
 
-		local openClickCastBtn = CreateActionButton(card2, "Configure Click-Cast...", 164, 22, function()
+		local openClickCastBtn = CreateActionButton(card3, "Configure Click-Cast...", 152, 20, function()
 			SelectTab("clickcast")
 		end)
-		openClickCastBtn:SetPoint("TOPRIGHT", -12, -29)
-
-		local bindNote = card2:CreateFontString(nil, "OVERLAY")
-		bindNote:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		bindNote:SetPoint("TOPLEFT", 14, -52)
-		bindNote:SetPoint("TOPRIGHT", -14, -52)
-		bindNote:SetJustifyH("LEFT")
-		bindNote:SetTextColor(0.62, 0.62, 0.68)
-		bindNote:SetText("Configure buttons, modifiers, spells & Blizzard unit menu in Click-Cast.")
+		openClickCastBtn:SetPoint("TOPRIGHT", -12, -25)
 
 		pageRefreshers.party = function()
 			local opts = ns.GetOptionsDB()
@@ -2683,13 +3827,39 @@ function ns.ToggleConfigGUI()
 			petBelowBtn:SetAlpha(petEnabled and 1 or 0.45)
 			petRightBtn:SetAlpha(petEnabled and 1 or 0.45)
 			petLeftBtn:SetAlpha(petEnabled and 1 or 0.45)
+			petPosLive:SetAlpha(petEnabled and 1 or 0.4)
+
+			petWCtrl.valFs:SetText(ns.GetSize("partyPetWidth") .. " px")
+			petHCtrl.valFs:SetText(ns.GetSize("partyPetHeight") .. " px")
+			for _, ctrl in ipairs({ petWCtrl, petHCtrl }) do
+				ctrl.lbl:SetAlpha(petEnabled and 1 or 0.45)
+				ctrl.valFs:SetAlpha(petEnabled and 1 or 0.45)
+				ctrl.minus:SetAlpha(petEnabled and 1 or 0.45)
+				ctrl.plus:SetAlpha(petEnabled and 1 or 0.45)
+			end
+
+			petDispLbl:SetAlpha(petEnabled and 1 or 0.45)
+			petDispLive:SetAlpha(petEnabled and 1 or 0.4)
+			for _, b in ipairs(petDispBtns) do
+				b:SetActive(petEnabled and (opts[b.optKey] == true))
+				b:SetAlpha(petEnabled and 1 or 0.45)
+			end
 
 			local pos = ns.GetPartyDebuffPosition()
 			posRightBtn:SetActive(pos == "right")
 			posBelowBtn:SetActive(pos == "below")
 			spacingSlider:SetValueSilent(ns.GetPartySpacing())
+			if petPos == "below" then
+				petSpacingSlider:SetLabel("Pet Y Gap")
+				petOffsetSlider:SetLabel("Pet X Offset")
+			else
+				petSpacingSlider:SetLabel("Pet X Gap")
+				petOffsetSlider:SetLabel("Pet Y Offset")
+			end
 			petSpacingSlider:SetValueSilent(ns.GetPartyPetSpacing())
 			petSpacingSlider:SetEnabledState(petEnabled)
+			petOffsetSlider:SetValueSilent(ns.GetPartyPetOffset())
+			petOffsetSlider:SetEnabledState(petEnabled)
 			rangeSlider:SetValueSilent(math.floor(ns.GetRangeAlpha() * 100 + 0.5))
 
 			local ccEnabled = opts.enableClickCast == true
@@ -3602,12 +4772,15 @@ function ns.ToggleConfigGUI()
 	-- Page 9: Aggro & Threat
 	do
 		local p = pages.threat
-		local card1 = CreateCard(p, "Unit Frame Aggro Indicator", 154, 10)
+		local card1 = CreateCard(p, "Unit Frame Aggro Indicator", 150, 4)
 		local threatToggleRow = CreateToggleRow(card1, {
 			key = "enableThreatHighlight",
 			label = "Enable Aggro / Threat Indicator",
 			tip = "Highlight unit frames (Player, Target, Party, Raid) when a unit holds aggro or high threat.",
 		}, 1)
+		threatToggleRow:ClearAllPoints()
+		threatToggleRow:SetPoint("TOPLEFT", 8, -30)
+		threatToggleRow:SetPoint("TOPRIGHT", -8, -30)
 
 		local styleButtons = {}
 		local styleDefs = {
@@ -3616,14 +4789,27 @@ function ns.ToggleConfigGUI()
 			{ id = "tint", label = "Tint", width = 54, row = 1, tip = "Classic red/orange/yellow backdrop tint glowing behind Health & Power bars." },
 			{ id = "badge", label = "Badge", width = 62, row = 1, tip = "Display an AGGRO / HIGH / THREAT pill above standard frames (or [!] on compact frames)." },
 			{ id = "both", label = "Glow + Badge", width = 95, row = 1, tip = "Soft feathered outer glow radiating around the frame + AGGRO / [!] badge." },
-			{ id = "pixel", label = "Pixel Glow", width = 92, row = 2, tip = "Animated pixel-border glow powered by LibCustomGlow-1.0." },
-			{ id = "autocast", label = "Autocast Glow", width = 108, row = 2, tip = "Animated autocast sparkle glow powered by LibCustomGlow-1.0." },
+			{ id = "pixel", label = "Pixel Glow", width = 88, row = 2, tip = "Animated pixel-border glow powered by LibCustomGlow-1.0." },
+			{ id = "autocast", label = "Autocast", width = 82, row = 2, tip = "Animated autocast sparkle glow powered by LibCustomGlow-1.0." },
+			{ id = "button", label = "Button Glow", width = 98, row = 2, tip = "Classic spinning Blizzard spell-alert glow tinted by threat level." },
+			{ id = "proc", label = "Proc Glow", width = 98, row = 2, tip = "Modern animated flipbook proc glow (uses Button Glow on older clients)." },
+			{ id = "pixelbadge", label = "Pixel + Badge", width = 108, row = 3, tip = "Animated pixel-border glow + above-frame AGGRO pill / [!] badge." },
+			{ id = "autocastbadge", label = "Autocast + Badge", width = 126, row = 3, tip = "Animated autocast sparkle glow + above-frame AGGRO pill / [!] badge." },
+		}
+
+		local CUSTOM_GLOW_STYLES = {
+			pixel = true,
+			autocast = true,
+			button = true,
+			proc = true,
+			pixelbadge = true,
+			autocastbadge = true,
 		}
 
 		local styleDesc = card1:CreateFontString(nil, "OVERLAY")
 		styleDesc:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		styleDesc:SetPoint("TOPLEFT", 14, -122)
-		styleDesc:SetPoint("TOPRIGHT", -12, -122)
+		styleDesc:SetPoint("TOPLEFT", 14, -132)
+		styleDesc:SetPoint("TOPRIGHT", -12, -132)
 		styleDesc:SetJustifyH("LEFT")
 		styleDesc:SetTextColor(0.66, 0.66, 0.72)
 
@@ -3635,31 +4821,27 @@ function ns.ToggleConfigGUI()
 			both = "Style: Soft feathered outer glow + above-frame AGGRO pill.",
 			pixel = "Style: Animated pixel-border glow (LibCustomGlow-1.0).",
 			autocast = "Style: Animated autocast sparkle glow (LibCustomGlow-1.0).",
+			button = "Style: Spinning Blizzard spell-alert glow tinted by threat color.",
+			proc = "Style: Animated flipbook proc glow (falls back to Button Glow on Classic).",
+			pixelbadge = "Style: Animated pixel-border glow + above-frame AGGRO pill.",
+			autocastbadge = "Style: Animated autocast sparkle glow + above-frame AGGRO pill.",
 		}
 
-		local prevRow1, prevRow2
+		local rowHeads = {}
 		for idx, def in ipairs(styleDefs) do
-			local btn = CreateActionButton(card1, def.label, def.width, 22, function()
+			local btn = CreateActionButton(card1, def.label, def.width, 21, function()
 				if not ns.GetOptionsDB().enableThreatHighlight then return end
 				ns.GetOptionsDB().threatStyle = def.id
 				ns.ApplySavedOptions()
 				if pageRefreshers.threat then pageRefreshers.threat() end
 			end)
-			if def.row == 1 then
-				if not prevRow1 then
-					btn:SetPoint("TOPLEFT", 12, -60)
-				else
-					btn:SetPoint("LEFT", prevRow1, "RIGHT", 6, 0)
-				end
-				prevRow1 = btn
+			if not rowHeads[def.row] then
+				local yPos = (def.row == 1) and -55 or ((def.row == 2) and -80 or -105)
+				btn:SetPoint("TOPLEFT", 12, yPos)
 			else
-				if not prevRow2 then
-					btn:SetPoint("TOPLEFT", 12, -88)
-				else
-					btn:SetPoint("LEFT", prevRow2, "RIGHT", 6, 0)
-				end
-				prevRow2 = btn
+				btn:SetPoint("LEFT", rowHeads[def.row], "RIGHT", 6, 0)
 			end
+			rowHeads[def.row] = btn
 			btn:HookScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(def.label, 1, 0.82, 0)
@@ -3682,13 +4864,129 @@ function ns.ToggleConfigGUI()
 			if pageRefreshers.threat then pageRefreshers.threat() end
 		end)
 
-		local card2 = CreateCard(p, "Target Threat Percentage", 114, 174)
-		CreateToggleRow(card2, {
+		local card2 = CreateCard(p, "Animated Glow Tuning", 128, 158)
+		local glowLiveBadge = card2:CreateFontString(nil, "OVERLAY")
+		glowLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		glowLiveBadge:SetPoint("TOPRIGHT", -12, -11)
+		glowLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		glowLiveBadge:SetText("LIVE")
+
+		local glowSpeedSlider = CreateFlatSlider(card2, {
+			label = "Speed",
+			yOffset = 24,
+			xLeft = 14,
+			xRight = -216,
+			divider = false,
+			live = false,
+			minVal = -0.50,
+			maxVal = 0.50,
+			step = 0.05,
+			minText = "-0.5x",
+			maxText = "0.5x",
+			tip = "Animation speed (negative values reverse direction; 0 snaps to 0.05).",
+			formatVal = function(v)
+				return string.format("%.2f", v)
+			end,
+			onChanged = function(v)
+				ns.GetOptionsDB().threatGlowSpeed = v
+				ns.ApplySavedOptions()
+			end,
+		})
+
+		local glowLinesSlider = CreateFlatSlider(card2, {
+			label = "Lines / Particles",
+			yOffset = 24,
+			xLeft = 216,
+			xRight = -14,
+			divider = false,
+			live = false,
+			minVal = 4,
+			maxVal = 16,
+			step = 1,
+			minText = "4",
+			maxText = "16",
+			tip = "Number of orbiting pixels or autocast sparkles around each frame.",
+			formatVal = function(v)
+				return tostring(math.floor(v + 0.5))
+			end,
+			onChanged = function(v)
+				ns.GetOptionsDB().threatGlowLines = v
+				ns.ApplySavedOptions()
+			end,
+		})
+
+		local thickLbl = card2:CreateFontString(nil, "OVERLAY")
+		thickLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		thickLbl:SetPoint("TOPLEFT", 14, -85)
+		thickLbl:SetTextColor(0.92, 0.92, 0.95)
+		thickLbl:SetText("Width")
+
+		local thickBtns = {}
+		for i = 1, 3 do
+			local b = CreateActionButton(card2, i .. "px", 34, 18, function()
+				if not (ns.GetOptionsDB().enableThreatHighlight and CUSTOM_GLOW_STYLES[ns.GetOptionsDB().threatStyle]) then return end
+				ns.GetOptionsDB().threatGlowThickness = i
+				ns.ApplySavedOptions()
+				if pageRefreshers.threat then pageRefreshers.threat() end
+			end)
+			if i == 1 then
+				b:SetPoint("TOPLEFT", 58, -82)
+			else
+				b:SetPoint("LEFT", thickBtns[i - 1], "RIGHT", 4, 0)
+			end
+			b.thickVal = i
+			thickBtns[i] = b
+		end
+
+		local scaleLbl = card2:CreateFontString(nil, "OVERLAY")
+		scaleLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		scaleLbl:SetPoint("TOPLEFT", 216, -85)
+		scaleLbl:SetTextColor(0.92, 0.92, 0.95)
+		scaleLbl:SetText("Autocast Scale")
+
+		local scalePlus = CreateActionButton(card2, "+", 20, 18, function()
+			if not (ns.GetOptionsDB().enableThreatHighlight and CUSTOM_GLOW_STYLES[ns.GetOptionsDB().threatStyle]) then return end
+			ns.GetOptionsDB().threatGlowScale = math.min(1.5, math.floor((ns.GetThreatGlowScale() + 0.1) * 10 + 0.5) / 10)
+			ns.ApplySavedOptions()
+			if pageRefreshers.threat then pageRefreshers.threat() end
+		end)
+		scalePlus:SetPoint("TOPRIGHT", -14, -82)
+
+		local scaleVal = card2:CreateFontString(nil, "OVERLAY")
+		scaleVal:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		scaleVal:SetWidth(36)
+		scaleVal:SetPoint("RIGHT", scalePlus, "LEFT", -4, 0)
+		scaleVal:SetJustifyH("CENTER")
+		scaleVal:SetTextColor(1, 0.84, 0.45)
+
+		local scaleMinus = CreateActionButton(card2, "-", 20, 18, function()
+			if not (ns.GetOptionsDB().enableThreatHighlight and CUSTOM_GLOW_STYLES[ns.GetOptionsDB().threatStyle]) then return end
+			ns.GetOptionsDB().threatGlowScale = math.max(0.5, math.floor((ns.GetThreatGlowScale() - 0.1) * 10 + 0.5) / 10)
+			ns.ApplySavedOptions()
+			if pageRefreshers.threat then pageRefreshers.threat() end
+		end)
+		scaleMinus:SetPoint("RIGHT", scaleVal, "LEFT", -4, 0)
+
+		local borderGlowRow = CreateToggleRow(card2, {
+			key = "threatGlowBorder",
+			label = "Pixel Border Backing (Dark Contrast Outline)",
+			tip = "Draw a crisp dark frame behind Pixel Glow segments so bright colors pop on any background.",
+		}, 3)
+		borderGlowRow:ClearAllPoints()
+		borderGlowRow:SetPoint("TOPLEFT", 8, -103)
+		borderGlowRow:SetPoint("TOPRIGHT", -8, -103)
+
+		local card3 = CreateCard(p, "Target Threat Percentage", 82, 290)
+		local t1 = CreateToggleRow(card3, {
 			key = "showTargetThreat",
 			label = "Show Threat % Bar on Target Frame",
 			tip = "Display a compact threat % pill above Target's top-left corner in combat.",
 		}, 1)
-		CreateToggleRow(card2, {
+		t1:ClearAllPoints()
+		t1:SetPoint("TOPLEFT", 8, -30)
+		t1:SetPoint("TOPRIGHT", -8, -30)
+
+		local t2 = CreateToggleRow(card3, {
 			key = "targetThreatRawPct",
 			label = "Show Raw Pull Threshold % (110% / 130%)",
 			tip = "Use Blizzard's raw aggro threshold percentage (110% melee / 130% ranged) instead of scaled 100% tank cap.",
@@ -3696,33 +4994,50 @@ function ns.ToggleConfigGUI()
 			dependsOn = "showTargetThreat",
 			dependsLabel = "Show Threat % Bar on Target Frame",
 		}, 2)
-
-		local threatNote = card2:CreateFontString(nil, "OVERLAY")
-		threatNote:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		threatNote:SetPoint("TOPLEFT", 16, -86)
-		threatNote:SetPoint("TOPRIGHT", -14, -86)
-		threatNote:SetJustifyH("LEFT")
-		threatNote:SetTextColor(0.62, 0.62, 0.68)
-		threatNote:SetText("Displays above Target's top-left corner while on an enemy's threat table.")
+		t2:ClearAllPoints()
+		t2:SetPoint("TOPLEFT", 26, -54)
+		t2:SetPoint("TOPRIGHT", -8, -54)
 
 		pageRefreshers.threat = function()
 			local opts = ns.GetOptionsDB()
 			local enabled = (opts.enableThreatHighlight ~= false)
 			local s = opts.threatStyle
-			local style = (s == "glow" or s == "tint" or s == "badge" or s == "both" or s == "pixel" or s == "autocast") and s or "backdrop"
+			local style = STYLE_DESC_TEXT[s] and s or "backdrop"
 			for _, btn in ipairs(styleButtons) do
 				btn:SetActive(enabled and btn.styleId == style)
 				btn:SetAlpha(enabled and 1 or 0.45)
 			end
 			styleDesc:SetText(STYLE_DESC_TEXT[style] or STYLE_DESC_TEXT.backdrop)
 			styleDesc:SetAlpha(enabled and 1 or 0.45)
+
+			local customActive = enabled and (CUSTOM_GLOW_STYLES[style] == true)
+			glowLiveBadge:SetAlpha(customActive and 1 or 0.4)
+			glowSpeedSlider:SetValueSilent(ns.GetThreatGlowSpeed())
+			glowSpeedSlider:SetEnabledState(customActive)
+			glowLinesSlider:SetValueSilent(ns.GetThreatGlowLines())
+			glowLinesSlider:SetEnabledState(customActive)
+
+			local th = ns.GetThreatGlowThickness()
+			thickLbl:SetAlpha(customActive and 1 or 0.45)
+			for _, b in ipairs(thickBtns) do
+				b:SetActive(customActive and b.thickVal == th)
+				b:SetAlpha(customActive and 1 or 0.45)
+			end
+
+			scaleLbl:SetAlpha(customActive and 1 or 0.45)
+			scaleVal:SetText(string.format("%.1fx", ns.GetThreatGlowScale()))
+			scaleVal:SetAlpha(customActive and 1 or 0.45)
+			scaleMinus:SetAlpha(customActive and 1 or 0.45)
+			scalePlus:SetAlpha(customActive and 1 or 0.45)
+			borderGlowRow:SetAlpha(customActive and 1 or 0.45)
+			borderGlowRow:EnableMouse(customActive)
 		end
 	end
 
 	-- Page 10: Appearance (LibSharedMedia-3.0 + Font/Bar/Border Style)
 	do
 		local p = pages.appearance
-		local card1 = CreateCard(p, "Textures & Fonts", 122, 10)
+		local card1 = CreateCard(p, "Textures & Fonts", 162, 10)
 
 		local lsmBadge = card1:CreateFontString(nil, "OVERLAY")
 		lsmBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -3730,16 +5045,16 @@ function ns.ToggleConfigGUI()
 		lsmBadge:SetTextColor(0.35, 0.78, 0.45)
 		lsmBadge:SetText("LSM-3.0")
 
-		local function CreateMediaSelector(yOff, labelText, mediaType, onChosen)
-			local lbl = card1:CreateFontString(nil, "OVERLAY")
-			lbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-			lbl:SetPoint("TOPLEFT", 14, -(yOff + 5))
-			lbl:SetTextColor(0.92, 0.92, 0.95)
-			lbl:SetText(labelText)
+		local mediaRows = {
+			{ label = "Default", texKey = "statusBarTexture", fontKey = "fontName", allowDefault = false, y = 46 },
+			{ label = "Health", texKey = "healthBarTexture", fontKey = "healthBarFont", allowDefault = true, y = 74 },
+			{ label = "Mana", texKey = "powerBarTexture", fontKey = "powerBarFont", allowDefault = true, y = 102 },
+			{ label = "Castbar", texKey = "castBarTexture", fontKey = "castBarFont", allowDefault = true, y = 130 },
+		}
 
+		local function CreateMediaCell(rowDef, optKey, mediaType, alignRight)
 			local btn = CreateFrame("Button", nil, card1, BackdropTemplateMixin and "BackdropTemplate" or nil)
-			btn:SetSize(244, 24)
-			btn:SetPoint("TOPRIGHT", -14, -yOff)
+			btn:SetSize(154, 22)
 			StyleFlatBox(btn, 0.11, 0.11, 0.14, 1, 0.30, 0.30, 0.36, 1)
 
 			if mediaType == "statusbar" then
@@ -3751,54 +5066,86 @@ function ns.ToggleConfigGUI()
 			end
 
 			local valText = btn:CreateFontString(nil, "OVERLAY")
-			valText:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-			valText:SetPoint("LEFT", 8, 0)
-			valText:SetPoint("RIGHT", -22, 0)
+			valText:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			valText:SetPoint("LEFT", 6, 0)
+			valText:SetPoint("RIGHT", -18, 0)
 			valText:SetJustifyH("LEFT")
 			valText:SetWordWrap(false)
 			valText:SetTextColor(1, 1, 1)
 			btn.valText = valText
 
 			local arrow = btn:CreateFontString(nil, "OVERLAY")
-			arrow:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-			arrow:SetPoint("RIGHT", -8, 0)
+			arrow:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+			arrow:SetPoint("RIGHT", -6, 0)
 			arrow:SetTextColor(0.75, 0.75, 0.82)
 			arrow:SetText("v")
 
 			btn:SetScript("OnEnter", function(self)
 				self:SetBackdropBorderColor(1, 0.56, 0.12, 1)
+				local opts = ns.GetOptionsDB()
+				local raw = opts[optKey] or ""
+				local defKey = (mediaType == "statusbar") and (opts.statusBarTexture or "oUF_Brun") or (opts.fontName or "oUF_Brun")
+				local typeLabel = (mediaType == "statusbar") and "Texture" or "Font"
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(rowDef.label .. " " .. typeLabel, 1, 0.82, 0)
+				if rowDef.allowDefault and raw == "" then
+					GameTooltip:AddLine("Using Default: " .. defKey, 0.78, 0.86, 0.96)
+				else
+					GameTooltip:AddLine("Active: " .. (raw ~= "" and raw or defKey), 0.92, 0.92, 0.95)
+				end
+				GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+				GameTooltip:Show()
 			end)
 			btn:SetScript("OnLeave", function(self)
 				self:SetBackdropBorderColor(0.30, 0.30, 0.36, 1)
+				GameTooltip:Hide()
 			end)
 			btn:SetScript("OnClick", function(self)
-				local cur = (mediaType == "statusbar") and ns.GetOptionsDB().statusBarTexture or ns.GetOptionsDB().fontName
+				local opts = ns.GetOptionsDB()
+				local cur = opts[optKey] or (rowDef.allowDefault and "" or ((mediaType == "statusbar") and "oUF_Brun" or "oUF_Brun"))
 				OpenMediaDropdown(self, mediaType, cur, function(chosen)
-					onChosen(chosen)
+					ns.GetOptionsDB()[optKey] = chosen
 					ns.ApplyMedia()
 					if pageRefreshers.appearance then pageRefreshers.appearance() end
-				end)
+				end, rowDef.allowDefault, alignRight)
 			end)
 
 			return btn
 		end
 
-		local texBtn = CreateMediaSelector(35, "Bar Texture", "statusbar", function(chosen)
-			ns.GetOptionsDB().statusBarTexture = chosen
-		end)
-		local fontBtn = CreateMediaSelector(67, "Font", "font", function(chosen)
-			ns.GetOptionsDB().fontName = chosen
-		end)
+		local texHdr = card1:CreateFontString(nil, "OVERLAY")
+		texHdr:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		texHdr:SetTextColor(0.68, 0.68, 0.74)
+		texHdr:SetText("Texture")
 
-		local lsmNote = card1:CreateFontString(nil, "OVERLAY")
-		lsmNote:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
-		lsmNote:SetPoint("TOPLEFT", 14, -99)
-		lsmNote:SetPoint("TOPRIGHT", -12, -99)
-		lsmNote:SetJustifyH("LEFT")
-		lsmNote:SetTextColor(0.62, 0.62, 0.68)
-		lsmNote:SetText("LibSharedMedia-3.0 active: shared textures & fonts apply live.")
+		local fontHdr = card1:CreateFontString(nil, "OVERLAY")
+		fontHdr:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		fontHdr:SetTextColor(0.68, 0.68, 0.74)
+		fontHdr:SetText("Font")
 
-		local card2 = CreateCard(p, "Typography & Frame Style", 204, 140)
+		local rowWidgets = {}
+		for idx, def in ipairs(mediaRows) do
+			local lbl = card1:CreateFontString(nil, "OVERLAY")
+			lbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+			lbl:SetPoint("TOPLEFT", 12, -(def.y + 4))
+			lbl:SetTextColor(idx == 1 and 1 or 0.92, idx == 1 and 0.84 or 0.92, idx == 1 and 0.45 or 0.95)
+			lbl:SetText(def.label)
+
+			local fontBtn = CreateMediaCell(def, def.fontKey, "font", true)
+			fontBtn:SetPoint("TOPRIGHT", -12, -def.y)
+
+			local texBtn = CreateMediaCell(def, def.texKey, "statusbar", false)
+			texBtn:SetPoint("RIGHT", fontBtn, "LEFT", -8, 0)
+
+			if idx == 1 then
+				texHdr:SetPoint("BOTTOMLEFT", texBtn, "TOPLEFT", 2, 3)
+				fontHdr:SetPoint("BOTTOMLEFT", fontBtn, "TOPLEFT", 2, 3)
+			end
+
+			rowWidgets[idx] = { def = def, texBtn = texBtn, fontBtn = fontBtn }
+		end
+
+		local card2 = CreateCard(p, "Typography & Frame Style", 188, 180)
 
 		local liveBadge2 = card2:CreateFontString(nil, "OVERLAY")
 		liveBadge2:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -3809,7 +5156,7 @@ function ns.ToggleConfigGUI()
 		-- Row 1: Font Outline
 		local outlineLbl = card2:CreateFontString(nil, "OVERLAY")
 		outlineLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		outlineLbl:SetPoint("TOPLEFT", 14, -39)
+		outlineLbl:SetPoint("TOPLEFT", 14, -38)
 		outlineLbl:SetTextColor(0.92, 0.92, 0.95)
 		outlineLbl:SetText("Font Outline")
 
@@ -3828,7 +5175,7 @@ function ns.ToggleConfigGUI()
 				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #outlineDefs then
-				b:SetPoint("TOPRIGHT", -14, -34)
+				b:SetPoint("TOPRIGHT", -14, -33)
 			else
 				b:SetPoint("RIGHT", outlineBtns[i + 1], "LEFT", -6, 0)
 			end
@@ -3839,7 +5186,7 @@ function ns.ToggleConfigGUI()
 		-- Row 2: Font Size Adjust
 		local sizeLbl = card2:CreateFontString(nil, "OVERLAY")
 		sizeLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		sizeLbl:SetPoint("TOPLEFT", 14, -73)
+		sizeLbl:SetPoint("TOPLEFT", 14, -68)
 		sizeLbl:SetTextColor(0.92, 0.92, 0.95)
 		sizeLbl:SetText("Font Size Adjust")
 
@@ -3849,7 +5196,7 @@ function ns.ToggleConfigGUI()
 			ns.ApplyMedia()
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		sizePlus:SetPoint("TOPRIGHT", -14, -68)
+		sizePlus:SetPoint("TOPRIGHT", -14, -63)
 
 		local sizeVal = card2:CreateFontString(nil, "OVERLAY")
 		sizeVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
@@ -3869,7 +5216,7 @@ function ns.ToggleConfigGUI()
 		-- Row 3: Health Bar Opacity
 		local alphaLbl = card2:CreateFontString(nil, "OVERLAY")
 		alphaLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		alphaLbl:SetPoint("TOPLEFT", 14, -107)
+		alphaLbl:SetPoint("TOPLEFT", 14, -98)
 		alphaLbl:SetTextColor(0.92, 0.92, 0.95)
 		alphaLbl:SetText("Health Bar Opacity")
 
@@ -3879,7 +5226,7 @@ function ns.ToggleConfigGUI()
 			ns.ApplyMedia()
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		alphaPlus:SetPoint("TOPRIGHT", -14, -102)
+		alphaPlus:SetPoint("TOPRIGHT", -14, -93)
 
 		local alphaVal = card2:CreateFontString(nil, "OVERLAY")
 		alphaVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
@@ -3899,7 +5246,7 @@ function ns.ToggleConfigGUI()
 		-- Row 4: Frame Border Size
 		local borderLbl = card2:CreateFontString(nil, "OVERLAY")
 		borderLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		borderLbl:SetPoint("TOPLEFT", 14, -141)
+		borderLbl:SetPoint("TOPLEFT", 14, -128)
 		borderLbl:SetTextColor(0.92, 0.92, 0.95)
 		borderLbl:SetText("Frame Border Size")
 
@@ -3917,7 +5264,7 @@ function ns.ToggleConfigGUI()
 				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #borderDefs then
-				b:SetPoint("TOPRIGHT", -14, -136)
+				b:SetPoint("TOPRIGHT", -14, -123)
 			else
 				b:SetPoint("RIGHT", borderBtns[i + 1], "LEFT", -8, 0)
 			end
@@ -3928,7 +5275,7 @@ function ns.ToggleConfigGUI()
 		-- Row 5: Smooth Bar Transitions
 		local smoothLbl = card2:CreateFontString(nil, "OVERLAY")
 		smoothLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		smoothLbl:SetPoint("TOPLEFT", 14, -175)
+		smoothLbl:SetPoint("TOPLEFT", 14, -158)
 		smoothLbl:SetTextColor(0.92, 0.92, 0.95)
 		smoothLbl:SetText("Smooth Bar Transitions")
 
@@ -3937,7 +5284,7 @@ function ns.ToggleConfigGUI()
 			if ns.ApplySmoothBars then ns.ApplySmoothBars() end
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		smoothOffBtn:SetPoint("TOPRIGHT", -14, -170)
+		smoothOffBtn:SetPoint("TOPRIGHT", -14, -153)
 
 		local smoothOnBtn = CreateActionButton(card2, "On", 74, 22, function()
 			ns.GetOptionsDB().smoothBars = true
@@ -3948,15 +5295,37 @@ function ns.ToggleConfigGUI()
 
 		pageRefreshers.appearance = function()
 			local opts = ns.GetOptionsDB()
-			local texKey = opts.statusBarTexture or "oUF_Brun"
-			texBtn.preview:SetTexture(ns.FetchMedia("statusbar", texKey))
-			texBtn.valText:SetText(texKey)
+			local defTexKey = opts.statusBarTexture or "oUF_Brun"
+			local defFontKey = opts.fontName or "oUF_Brun"
 
-			local fKey = opts.fontName or "oUF_Brun"
-			if not fontBtn.valText:SetFont(ns.FetchMedia("font", fKey), SMALL_FONT_SIZE, "OUTLINE") then
-				fontBtn.valText:SetFont(DEFAULT_FONT, SMALL_FONT_SIZE, "OUTLINE")
+			for _, item in ipairs(rowWidgets) do
+				local def = item.def
+				local rawTex = opts[def.texKey] or ""
+				local useDefTex = def.allowDefault and (rawTex == "")
+				local resolvedTex = useDefTex and defTexKey or (rawTex ~= "" and rawTex or defTexKey)
+				item.texBtn.preview:SetTexture(ns.FetchMedia("statusbar", resolvedTex))
+				if useDefTex then
+					item.texBtn.valText:SetText("(Default)")
+					item.texBtn.valText:SetTextColor(0.70, 0.72, 0.78)
+				else
+					item.texBtn.valText:SetText(resolvedTex)
+					item.texBtn.valText:SetTextColor(1, 1, 1)
+				end
+
+				local rawFont = opts[def.fontKey] or ""
+				local useDefFont = def.allowDefault and (rawFont == "")
+				local resolvedFont = useDefFont and defFontKey or (rawFont ~= "" and rawFont or defFontKey)
+				if not item.fontBtn.valText:SetFont(ns.FetchMedia("font", resolvedFont), SMALL_FONT_SIZE - 1, "OUTLINE") then
+					item.fontBtn.valText:SetFont(DEFAULT_FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+				end
+				if useDefFont then
+					item.fontBtn.valText:SetText("(Default)")
+					item.fontBtn.valText:SetTextColor(0.70, 0.72, 0.78)
+				else
+					item.fontBtn.valText:SetText(resolvedFont)
+					item.fontBtn.valText:SetTextColor(1, 1, 1)
+				end
 			end
-			fontBtn.valText:SetText(fKey)
 
 			local flags = ns.GetFontFlags()
 			for _, b in ipairs(outlineBtns) do

@@ -111,8 +111,8 @@ local function CreateRaidStyle(self)
 	local hp = CreateFrame("StatusBar", nil, self)
 	hp:SetPoint("TOPRIGHT")
 	hp:SetPoint("TOPLEFT")
-	hp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(hp) end
+	hp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(hp, "health") end
 	hp:SetHeight(math.max(10, rH - 4))
 	hp:SetAlpha(ns.GetBarAlpha and ns.GetBarAlpha() or 0.8)
 	if ns.TrackHealthBar then ns.TrackHealthBar(hp) end
@@ -138,14 +138,14 @@ local function CreateRaidStyle(self)
 
 	local hpbg = hp:CreateTexture(nil, "BORDER")
 	hpbg:SetAllPoints(self)
-	hpbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg) end
+	hpbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg, "health") end
 	hpbg:SetAlpha(0.3)
 	hp.bg = hpbg
 
 	local hpp = hp:CreateFontString(nil, "OVERLAY")
-	hpp:SetFont(ns.GetFontPath and ns.GetFontPath() or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(hpp, RAID_FONT_SIZE) end
+	hpp:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(hpp, RAID_FONT_SIZE, "health") end
 	hpp:SetPoint("RIGHT", -1, 0)
 	hpp:SetTextColor(1, 1, 1)
 	hp.value = hpp
@@ -154,10 +154,10 @@ local function CreateRaidStyle(self)
 	local pp = CreateFrame("StatusBar", nil, self)
 	pp:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", 0, -1)
 	pp:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", 0, -1)
-	pp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(pp) end
+	pp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(pp, "power") end
 	pp:SetHeight(3)
-	pp.frequentUpdates = true
+	pp.frequentUpdates = false
 	pp.colorDisconnected = true
 	pp.colorTapping = true
 	pp.colorPower = true
@@ -167,8 +167,8 @@ local function CreateRaidStyle(self)
 
 	local ppbg = pp:CreateTexture(nil, "BORDER")
 	ppbg:SetAllPoints()
-	ppbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackBarTexture then ns.TrackBarTexture(ppbg) end
+	ppbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+	if ns.TrackBarTexture then ns.TrackBarTexture(ppbg, "power") end
 	ppbg:SetAlpha(0.3)
 	pp.bg = ppbg
 
@@ -222,8 +222,8 @@ local function CreateRaidStyle(self)
 	name:SetPoint("RIGHT", hpp, "LEFT", -4, 0)
 	name:SetWordWrap(false)
 	name:SetJustifyH("LEFT")
-	name:SetFont(ns.GetFontPath and ns.GetFontPath() or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(name, RAID_FONT_SIZE) end
+	name:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(name, RAID_FONT_SIZE, "health") end
 	self.Name = name
 	self:Tag(name, "[brunraid_name][afkdnd]")
 
@@ -381,8 +381,8 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	hp:SetPoint("TOPLEFT")
 	hp:SetPoint("TOPRIGHT")
 	hp:SetHeight(math.max(10, rH - 4))
-	hp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(hp) end
+	hp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(hp, "health") end
 	hp:SetMinMaxValues(0, 1)
 	hp:SetValue(hpPct)
 	hp:SetStatusBarColor(cr, cg, cb)
@@ -391,8 +391,8 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 
 	local hpbg = hp:CreateTexture(nil, "BORDER")
 	hpbg:SetAllPoints(dummy)
-	hpbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg) end
+	hpbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("health") or TEXTURE)
+	if ns.TrackBarTexture then ns.TrackBarTexture(hpbg, "health") end
 	hpbg:SetVertexColor(cr, cg, cb, 0.3)
 
 	dummy.classToken = classToken
@@ -453,8 +453,8 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	pp:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", 0, -1)
 	pp:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", 0, -1)
 	pp:SetHeight(3)
-	pp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackStatusBar then ns.TrackStatusBar(pp) end
+	pp:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+	if ns.TrackStatusBar then ns.TrackStatusBar(pp, "power") end
 	pp:SetMinMaxValues(0, 1)
 	pp:SetValue(ppPct)
 	local pr, pg, pb = pwrColor:GetRGB()
@@ -462,13 +462,13 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 
 	local ppbg = pp:CreateTexture(nil, "BORDER")
 	ppbg:SetAllPoints()
-	ppbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE)
-	if ns.TrackBarTexture then ns.TrackBarTexture(ppbg) end
+	ppbg:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("power") or TEXTURE)
+	if ns.TrackBarTexture then ns.TrackBarTexture(ppbg, "power") end
 	ppbg:SetVertexColor(pr, pg, pb, 0.3)
 
 	local statusStr = hp:CreateFontString(nil, "OVERLAY")
-	statusStr:SetFont(ns.GetFontPath and ns.GetFontPath() or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(statusStr, RAID_FONT_SIZE) end
+	statusStr:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(statusStr, RAID_FONT_SIZE, "health") end
 	statusStr:SetPoint("RIGHT", -1, 0)
 	if statusTxt then
 		statusStr:SetText(statusTxt)
@@ -479,8 +479,8 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	end
 
 	local nameStr = hp:CreateFontString(nil, "OVERLAY")
-	nameStr:SetFont(ns.GetFontPath and ns.GetFontPath() or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(nameStr, RAID_FONT_SIZE) end
+	nameStr:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(nameStr, RAID_FONT_SIZE, "health") end
 	nameStr:SetPoint("LEFT", 2, 0)
 	nameStr:SetPoint("RIGHT", statusStr, "LEFT", -4, 0)
 	nameStr:SetJustifyH("LEFT")
@@ -513,6 +513,7 @@ function ns.RefreshRaidTestDummyThreat()
 	if not ns.PostUpdateThreat then return end
 	local active = ns.IsTestModeActive and ns.IsTestModeActive() or false
 	for _, dummy in pairs(testRaidDummies) do
+		dummy._brunThreatStatus = nil
 		local status = (active and dummy:IsShown()) and (dummy.testThreatStatus or 0) or 0
 		ns.PostUpdateThreat({ __owner = dummy }, nil, status)
 	end

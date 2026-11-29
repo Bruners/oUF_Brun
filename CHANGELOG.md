@@ -1,0 +1,29 @@
+# Changelog
+
+## v2.2.0
+
+### Added
+- **Per-Bar Textures & Fonts (`/brun` → Appearance)**: Configure independent live LibSharedMedia-3.0 textures and fonts for **Health**, **Mana / Power**, and **Castbars** alongside the global **Default** texture & font (with `Use Default (...)` inheritance).
+- **Expanded LibCustomGlow-1.0 Styles & Tuning (`/brun` → Aggro & Threat)**: Added `Pixel Glow`, `Autocast`, `Button Glow`, `Proc Glow`, `Pixel + Badge`, and `Autocast + Badge` threat styles with live **Speed**, **Lines/Particles**, **Width**, **Autocast Scale**, and **Pixel Border Backing** controls, plus aspect-correct rectangular perimeter renderers for `Button Glow` and `Proc Glow` on wide frames and castbars.
+- **Dispellable Debuff Glow (`/brun` → Auras & Casts)**: Added live `Off` / `Pixel` / `Button` / `Autocast` glows for class-dispellable debuffs using taint-free C++ textures and `AnimationGroup` animations.
+- **Interruptible Castbar Glow (`/brun` → Auras & Casts)**: Added live enemy-only **Glow Interruptible Castbars** with configurable color swatch, style (`Pixel` / `Autocast` / `Button` / `Proc`), and border width (`1–3px`), excluding Player, Pet, Party, and friendly Target/Focus castbars.
+- **Dedicated Party Pets Controls (`/brun` → Party)**: Added live `Width × Height` steppers, live dual-axis **X Gap & Y Offset** sliders (`partyPetSpacing` `-40..60 px`, `partyPetOffset` `-40..40 px`), and live `Name` / `Health` / `Threat` display toggles.
+- **Per-Character Profiles & Sharing (`/brun` → Profiles)**: Added per-character profile storage (`oUF_BrunDB.Profiles` / `ProfileKeys`) with profile switching, creation, copying, deletion, and compressed `OUFBRUN2:` export/import strings powered by `LibSerialize` and `LibDeflate`.
+- **Unit Frames, Class & Level Tags (`/brun` → General / Unit Frames / Colors)**: Added optional **Arena Frames (1–5)**, **Party Targets**, `[brunclass]` player class tag (`showPlayerClass` / `colorPlayerClass`), and live **Friendly Unit Level Color** customization.
+- **Click-Casting & Automated Packaging**: Extracted modular click-casting into `oUF_BrunClickCast.lua`, added `README.md`, and configured CurseForge + GitHub Releases packaging via `BigWigsMods/packager@v2` (`.pkgmeta`, `embeds.xml`, `.github/workflows/release.yml`).
+
+### Changed & Optimized
+- Cached active profile resolution and 126-option default hydration (`EnsureProfileDB`, `ns.GetOptionsDB`, `ns.InvalidateProfileCache`) to eliminate per-event `DEFAULT_OPTIONS` loops in combat.
+- Eliminated per-event string/table/closure allocations in threat glow, castbar glow, threat post-update, and out-of-combat fader hot paths.
+- Disabled `frequentUpdates` on 3px raid power bars in `oUF_BrunRaid.lua` and localized/cached hot tag helpers in `oUF_BrunTags.lua`.
+- Consolidated 41 layout/size/aura locals in `oUF_Brun.lua` into `local layout = { ... }`, reducing top-level file locals from `174` to `134`.
+- Ignored non-runtime library test/doc directories (`LibDeflate/tests`, `LibSerialize/archive`, etc.) in `.pkgmeta`, trimming packaged archive size from ~3.8 MB to ~213 KB.
+
+### Fixed
+- Disabled `oUF-enableArenaPrep` on arena frames to prevent `oUF/units.lua:132` (`ARENA_PREP_OPPONENT_SPECIALIZATIONS`) Lua errors on WoW Forever.
+- Avoided WoW Forever secret-value / `UntrustedLayoutScriptExecution` taint errors on intrinsic `Blizzard_AuraContainer` aura buttons.
+- Switched Party Pet / Party Target health text from `[brunminushp]` to `[brunraid_status]` so health percentages display reliably at 100% HP, and added Party Pet `1–3` test threat previews in `/brun test`.
+- Fixed trailing hyphen in `Character: <Name>-` on realm-less WoW Forever clients (with automatic migration of legacy `ProfileKeys`) and cleaned up `v@project-version@` header version display (`dev` in local builds, preventing double `vv` prefixes).
+
+## v2.1.1
+- Previous tagged release (`Settings Panel Redesign`, modular options/tags/raid grid, and party pet spacing).

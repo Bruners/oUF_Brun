@@ -9,6 +9,12 @@ assert(oUF, "oUF_Brun requires oUF to be loaded.")
 
 local issecretvalue = _G.issecretvalue or function() return false end
 local isForever = (WOW_PROJECT_ID == WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)
+local UnitHealth, UnitHealthMax = _G.UnitHealth, _G.UnitHealthMax
+local UnitPower, UnitPowerMax = _G.UnitPower, _G.UnitPowerMax
+local UnitExists, UnitIsFriend, UnitCanAttack = _G.UnitExists, _G.UnitIsFriend, _G.UnitCanAttack
+local UnitIsPlayer, UnitIsConnected, UnitIsDead, UnitIsGhost = _G.UnitIsPlayer, _G.UnitIsConnected, _G.UnitIsDead, _G.UnitIsGhost
+local UnitName, UnitNameUnmodified, UnitClass, UnitRace = _G.UnitName, _G.UnitNameUnmodified, _G.UnitClass, _G.UnitRace
+local format, floor = string.format, math.floor
 local CreateAbbreviateConfig, AbbreviateNumbers = _G.CreateAbbreviateConfig, _G.AbbreviateNumbers
 local WrapString = C_StringUtil and C_StringUtil.WrapString
 local TruncateWhenZero = C_StringUtil and C_StringUtil.TruncateWhenZero
@@ -86,18 +92,18 @@ RegisterTag("brunhp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION", function(u)
 	if not m then return end
 	if issecretvalue(m) or issecretvalue(n) then
 		if UnitHealthPercent and CurveConstants and CurveConstants.ScaleTo100 then
-			return string.format("%s | %d%%", siValue(n), UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
+			return format("%s | %d%%", siValue(n), UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
 		end
 		return siValue(n)
 	end
 	return m == 0 and 0
-		or (not UnitIsFriend("player", u) and string.format("%s | %d%%", siValue(n), n / m * 100))
-		or m ~= n and string.format("|cffff8585-%s|r  %s/%s", siValue(m - n), siValue(n), siValue(m))
+		or (not UnitIsFriend("player", u) and format("%s | %d%%", siValue(n), n / m * 100))
+		or m ~= n and format("|cffff8585-%s|r  %s/%s", siValue(m - n), siValue(n), siValue(m))
 		or siValue(m)
 end)
 
 RegisterTag("brunhppp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_POWER_UPDATE", function(u)
-	return string.format("%s | %s", siValue(UnitPower(u) or 0), siValue(UnitHealth(u) or 0))
+	return format("%s | %s", siValue(UnitPower(u) or 0), siValue(UnitHealth(u) or 0))
 end)
 
 RegisterTag("brunminushp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION", function(u)
@@ -106,12 +112,12 @@ RegisterTag("brunminushp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION", functio
 	if issecretvalue(m) or issecretvalue(n) then
 		local missing = UnitHealthMissing and UnitHealthMissing(u)
 		if missing then
-			return FormatZero(missing, string.format("|cffff8585-%s|r", siValue(missing)))
+			return FormatZero(missing, format("|cffff8585-%s|r", siValue(missing)))
 		end
 		return siValue(n)
 	end
 	return m == 0 and 0
-		or n ~= m and string.format("|cffff8585-%s|r", siValue(m - n))
+		or n ~= m and format("|cffff8585-%s|r", siValue(m - n))
 		or siValue(m)
 end)
 
@@ -119,15 +125,15 @@ RegisterTag("brunpp", "UNIT_POWER_FREQUENT UNIT_MAXPOWER UNIT_DISPLAYPOWER UNIT_
 	local m, n = UnitPowerMax(u), UnitPower(u)
 	if not m then return end
 	if issecretvalue(m) or issecretvalue(n) then
-		return FormatZero(n, string.format("%s/%s", siValue(n), siValue(m)))
+		return FormatZero(n, format("%s/%s", siValue(n), siValue(m)))
 	end
 	return n == 0 and ""
 		or m == 0 and 0
-		or n ~= m and string.format("%s/%s", siValue(n), siValue(m))
+		or n ~= m and format("%s/%s", siValue(n), siValue(m))
 		or siValue(m)
 end)
 
-local function GetFormattedUnitName(u, r, maxChars, dots)
+local function GetFormattedUnitName(u, r, maxChars, dots, firstWordOnly)
 	local unit = r or u
 	if not unit or not UnitExists(unit) then return "" end
 
@@ -136,29 +142,34 @@ local function GetFormattedUnitName(u, r, maxChars, dots)
 	if issecretvalue(baseName) then return baseName end
 	if baseName == "" then return "" end
 
-	if isForever and ns.firstNameOnly and (UnitIsPlayer(unit) or (UnitInPartyIsAI and UnitInPartyIsAI(unit))) then
-		return utf8sub(baseName, maxChars, dots)
-	end
-
-	local fullName
-	if NameUtil then
-		if NameUtil.FormatUnitNameForDisplay then
-			fullName = NameUtil.FormatUnitNameForDisplay(unit)
-		elseif NameUtil.GetUnmodifiedUnitFullName then
-			fullName = NameUtil.GetUnmodifiedUnitFullName(unit)
-		end
-	end
-
 	local name = baseName
-	if type(fullName) == "string" and not issecretvalue(fullName) and fullName ~= "" then
-		-- Deduplicate if Forever engine returned "First First" for characters without surnames
-		local first, last = fullName:match("^(%S+)%s+(%S+)$")
-		if first and last and first == last then
-			fullName = first
+	if not (isForever and ns.firstNameOnly and (UnitIsPlayer(unit) or (UnitInPartyIsAI and UnitInPartyIsAI(unit)))) then
+		local fullName
+		if NameUtil then
+			if NameUtil.FormatUnitNameForDisplay then
+				fullName = NameUtil.FormatUnitNameForDisplay(unit)
+			elseif NameUtil.GetUnmodifiedUnitFullName then
+				fullName = NameUtil.GetUnmodifiedUnitFullName(unit)
+			end
 		end
-		-- Verify fullName actually belongs to this unit (contains or starts with baseName)
-		if fullName:find(baseName, 1, true) then
-			name = fullName
+
+		if type(fullName) == "string" and not issecretvalue(fullName) and fullName ~= "" then
+			-- Deduplicate if Forever engine returned "First First" for characters without surnames
+			local first, last = fullName:match("^(%S+)%s+(%S+)$")
+			if first and last and first == last then
+				fullName = first
+			end
+			-- Verify fullName actually belongs to this unit (contains or starts with baseName)
+			if fullName:find(baseName, 1, true) then
+				name = fullName
+			end
+		end
+	end
+
+	if firstWordOnly and type(name) == "string" then
+		local first = name:match("^(%S+)")
+		if first then
+			name = first
 		end
 	end
 
@@ -166,12 +177,7 @@ local function GetFormattedUnitName(u, r, maxChars, dots)
 end
 
 RegisterTag("ShortName", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION PARTY_MEMBER_ENABLE PARTY_MEMBER_DISABLE", function(u, r)
-	local name = GetFormattedUnitName(u, r, 8, false)
-	if type(name) == "string" and not issecretvalue(name) then
-		local first = name:match("^(%S+)")
-		if first then name = first end
-	end
-	return utf8sub(name, 8, false)
+	return GetFormattedUnitName(u, r, 8, false, true)
 end)
 
 RegisterTag("NormalName", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION PARTY_MEMBER_ENABLE PARTY_MEMBER_DISABLE", function(u, r)
@@ -179,12 +185,7 @@ RegisterTag("NormalName", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION 
 end)
 
 RegisterTag("brunraid_name", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION PARTY_MEMBER_ENABLE PARTY_MEMBER_DISABLE", function(u, r)
-	local name = GetFormattedUnitName(u, r, 6, false)
-	if type(name) == "string" and not issecretvalue(name) then
-		local first = name:match("^(%S+)")
-		if first then name = first end
-	end
-	return utf8sub(name, 4, false)
+	return GetFormattedUnitName(u, r, 4, false, true)
 end)
 
 RegisterTag("brunraid_status", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION PLAYER_FLAGS_CHANGED", function(u)
@@ -241,6 +242,12 @@ RegisterTag("smarterrace", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE", function(u)
 	return race
 end)
 
+local classTagCache = {}
+
+function ns.InvalidateClassTagCache()
+	table.wipe(classTagCache)
+end
+
 RegisterTag("brunclass", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION", function(u)
 	if not ns.showPlayerClass or not u or not UnitExists(u) then return "" end
 	if not (UnitIsPlayer(u) or (UnitInPartyIsAI and UnitInPartyIsAI(u))) then return "" end
@@ -249,12 +256,24 @@ RegisterTag("brunclass", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION",
 	if not className or issecretvalue(className) or className == "" then return "" end
 
 	if ns.colorPlayerClass == false then
-		return " |cffffffff" .. className .. "|r"
+		local cacheKey = "W:" .. className
+		local cached = classTagCache[cacheKey]
+		if not cached then
+			cached = " |cffffffff" .. className .. "|r"
+			classTagCache[cacheKey] = cached
+		end
+		return cached
+	end
+
+	local validToken = (type(classToken) == "string" and not issecretvalue(classToken) and classToken ~= "") and classToken or nil
+	local cacheKey = validToken and (validToken .. ":" .. className) or nil
+	if cacheKey and classTagCache[cacheKey] then
+		return classTagCache[cacheKey]
 	end
 
 	local r, g, b = 1, 1, 1
-	if classToken and not issecretvalue(classToken) then
-		local colorObj = oUF.colors and oUF.colors.class and oUF.colors.class[classToken]
+	if validToken then
+		local colorObj = oUF.colors and oUF.colors.class and oUF.colors.class[validToken]
 		if colorObj then
 			if colorObj.GetRGB then
 				r, g, b = colorObj:GetRGB()
@@ -262,10 +281,14 @@ RegisterTag("brunclass", "UNIT_NAME_UPDATE GROUP_ROSTER_UPDATE UNIT_CONNECTION",
 				r, g, b = colorObj[1], colorObj[2], colorObj[3]
 			end
 		elseif ns.GetDefaultClassColor then
-			r, g, b = ns.GetDefaultClassColor(classToken)
+			r, g, b = ns.GetDefaultClassColor(validToken)
 		end
 	end
-	return string.format(" |cff%02x%02x%02x%s|r", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), className)
+	local formatted = format(" |cff%02x%02x%02x%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5), className)
+	if cacheKey then
+		classTagCache[cacheKey] = formatted
+	end
+	return formatted
 end)
 
 local function GetGreenRange()

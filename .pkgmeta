@@ -1,6 +1,10 @@
 package-as: oUF_Brun
 enable-nolib-creation: yes
 
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
 externals:
   Libs/LibStub: https://repos.wowace.com/wow/libstub/trunk
   Libs/CallbackHandler-1.0: https://repos.wowace.com/wow/callbackhandler/trunk/CallbackHandler-1.0
@@ -21,5 +25,14 @@ ignore:
   - .github
   - .gitattributes
   - .gitignore
+  - CHANGELOG.md
   - images
   - README.md
+  - Libs/LibDeflate/.github
+  - Libs/LibDeflate/dev_docs
+  - Libs/LibDeflate/docs
+  - Libs/LibDeflate/examples
+  - Libs/LibDeflate/rockspecs
+  - Libs/LibDeflate/tests
+  - Libs/LibDeflate/tools
+  - Libs/LibSerialize/archive

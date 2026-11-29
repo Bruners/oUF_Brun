@@ -7,15 +7,17 @@ Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** fo
 - **Per-Unit Sizing**: Customize exact width and height (`px`) for every unit frame and swing bar, plus per-unit aura icon sizes, under `/brun` → **Sizing**.
 - **Auras, Castbars & Highlights**:
   - Per-unit Buffs / Debuffs / Castbar matrix for Player, Target, Focus, Party, Pet, and Boss.
-  - Player debuff prioritization + optional desaturation of other players' debuffs, class-dispel highlights, expiring timer color warnings (`<=10s` / `<=5s`), and Raid Private Auras & optional player HoT indicators.
+  - Player debuff prioritization + optional desaturation of other players' debuffs, class-dispel highlights with optional animated debuff glows (`Pixel`, `Button`, `Autocast`), configurable **Glow Interruptible Castbars** (color swatch, style, width; enemy casts only), expiring timer color warnings (`<=10s` / `<=5s`), and Raid Private Auras & optional player HoT indicators.
+- **Party & Party Pets**:
+  - Dedicated **Party Pets** controls with live `Below` / `Right` / `Left` anchoring, live `Width × Height` steppers, live dual-axis **X Gap & Y Offset** sliders (`-40..60 px` / `-40..40 px`), and live `Name` / `Health` / `Threat` display toggles.
 - **Click-Casting (`oUF_BrunClickCast.lua`)**:
   - Optional per-class HealKit-style click bindings on Party, Party Pets, and Raid frames (`Left`, `Right`, `Middle`, `Btn 4`, `Btn 5` + `Shift`/`Ctrl`/`Alt`).
   - Preserves Blizzard's unit menu (`Whisper`, `Uninvite`, `Trade`, `Inspect`) on plain Right-Click with automatic fallback if rebound.
 - **Aggro & Threat**:
-  - Live visual threat styles (`Border`, `Outer Glow`, `Tint`, `Badge`, `Glow + Badge`), plus animated `Pixel Glow` & `Autocast Glow` powered by **LibCustomGlow-1.0**.
+  - Live visual threat styles (`Border`, `Outer Glow`, `Tint`, `Badge`, `Glow + Badge`), plus **LibCustomGlow-1.0** styles (`Pixel Glow`, `Autocast`, `Button Glow`, `Proc Glow`, `Pixel + Badge`, `Autocast + Badge`) with live Speed, Lines/Particles, Width, Autocast Scale, and Pixel Border Backing controls.
   - Optional Target Threat % pill (`100%` tank scale or `110%`/`130%` raw pull threshold).
 - **LibSharedMedia-3.0 & Visual Customization**:
-  - Registers `oUF_Brun` statusbar, font, and border media into **LibSharedMedia-3.0** and supports Live Bar Textures, Fonts, Font Outline, Font Size Adjust, Health Bar Opacity, Frame Border Size (`1–3px`), and Smooth Bar Transitions (`ExponentialEaseOut`).
+  - Registers `oUF_Brun` statusbar, font, and border media into **LibSharedMedia-3.0** and supports Live Global Default Bar Textures & Fonts alongside independent **Health**, **Mana / Power**, and **Castbar** Texture & Font overrides, plus Font Outline, Font Size Adjust, Health Bar Opacity, Frame Border Size (`1–3px`), and Smooth Bar Transitions (`ExponentialEaseOut`).
 - **Per-Character Profiles & Sharing**:
   - Save separate profiles (e.g., Healer vs. DPS), copy between profiles, or share layouts with compressed `OUFBRUN2:` Export/Import strings powered by **LibSerialize** + **LibDeflate**.
 - **Minimap / DataBroker Launcher**:
