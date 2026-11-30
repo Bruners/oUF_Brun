@@ -150,7 +150,7 @@ local function ApplyBackdropBorderSize(size)
 	local tracked = ns.GetTrackedBackdrops and ns.GetTrackedBackdrops()
 	if tracked then
 		for frame in pairs(tracked) do
-			if frame.SetBackdrop then
+			if not (ns.IsObjectForbidden and ns.IsObjectForbidden(frame)) and frame.SetBackdrop then
 				frame:SetBackdrop(backdrop)
 				frame:SetBackdropColor(0, 0, 0, 0.9)
 			end
@@ -393,8 +393,12 @@ end
 
 local function StyleAuraButton(element, button, options)
 	local elemSize = element.size or 20
-	local timerSize = math.max(12, math.floor(elemSize * 0.58))
-	local countSize = math.max(9, math.floor(elemSize * 0.45))
+	local hideDuration = (element.showDuration == false)
+	local hideCount = (element.showCount == false)
+	local minTimer = elemSize <= 15 and 7 or 12
+	local minCount = elemSize <= 15 and 7 or 9
+	local timerSize = math.max(minTimer, math.floor(elemSize * 0.58))
+	local countSize = math.max(minCount, math.floor(elemSize * 0.45))
 
 	if button.Icon then
 		button.Icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -408,7 +412,7 @@ local function StyleAuraButton(element, button, options)
 
 	if button.Cooldown then
 		button.Cooldown:SetReverse(true)
-		if auraDurationFormatter and button.Time then
+		if hideDuration or (auraDurationFormatter and button.Time) then
 			button.Cooldown:SetHideCountdownNumbers(true)
 		else
 			for i = 1, button.Cooldown:GetNumRegions() do
@@ -425,47 +429,57 @@ local function StyleAuraButton(element, button, options)
 	end
 
 	if button.Time then
-		button.Time:SetShadowOffset(1.5, -1.5)
-		button.Time:SetShadowColor(0, 0, 0, 1)
-		local sz = math.max(7, timerSize + fontOffset)
-		if not button.Time:SetFont(FONT, sz, fontFlags) then
-			button.Time:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
-		end
-		if ns.TrackFontString then ns.TrackFontString(button.Time, timerSize) end
-		button.Time:ClearAllPoints()
-		button.Time:SetPoint("CENTER", button, "CENTER", 0, 0)
-		button.Time:SetTextColor(1, 1, 1)
-		if button.Time.SetDrawLayer then
-			button.Time:SetDrawLayer("OVERLAY", 7)
+		if hideDuration then
+			button.Time:Hide()
+		else
+			button.Time:SetShadowOffset(1.5, -1.5)
+			button.Time:SetShadowColor(0, 0, 0, 1)
+			local sz = math.max(7, timerSize + fontOffset)
+			if not button.Time:SetFont(FONT, sz, fontFlags) then
+				button.Time:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
+			end
+			if ns.TrackFontString then ns.TrackFontString(button.Time, timerSize) end
+			button.Time:ClearAllPoints()
+			button.Time:SetPoint("CENTER", button, "CENTER", 0, 0)
+			button.Time:SetTextColor(1, 1, 1)
+			if button.Time.SetDrawLayer then
+				button.Time:SetDrawLayer("OVERLAY", 7)
+			end
 		end
 	end
 
 	if button.Count then
-		button.Count:SetShadowOffset(1, -1)
-		button.Count:SetShadowColor(0, 0, 0, 1)
-		local sz = math.max(7, countSize + fontOffset)
-		if not button.Count:SetFont(FONT, sz, fontFlags) then
-			button.Count:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
-		end
-		if ns.TrackFontString then ns.TrackFontString(button.Count, countSize) end
-		button.Count:ClearAllPoints()
-		button.Count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, -1)
-		if button.Count.SetDrawLayer then
-			button.Count:SetDrawLayer("OVERLAY", 7)
+		if hideCount then
+			button.Count:Hide()
+		else
+			button.Count:SetShadowOffset(1, -1)
+			button.Count:SetShadowColor(0, 0, 0, 1)
+			local sz = math.max(7, countSize + fontOffset)
+			if not button.Count:SetFont(FONT, sz, fontFlags) then
+				button.Count:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
+			end
+			if ns.TrackFontString then ns.TrackFontString(button.Count, countSize) end
+			button.Count:ClearAllPoints()
+			button.Count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, -1)
+			if button.Count.SetDrawLayer then
+				button.Count:SetDrawLayer("OVERLAY", 7)
+			end
 		end
 	end
 
+	local bInset = elemSize <= 12 and 1 or 2.5
 	local overlay = button:CreateTexture(nil, "OVERLAY", nil, 1)
-	overlay:SetPoint("TOPLEFT", -2.5, 2.5)
-	overlay:SetPoint("BOTTOMRIGHT", 2.5, -2.5)
+	overlay:SetPoint("TOPLEFT", -bInset, bInset)
+	overlay:SetPoint("BOTTOMRIGHT", bInset, -bInset)
 	overlay:SetTexture(BORDER_TEXTURE)
 	overlay:SetVertexColor(0.31, 0.45, 0.63)
 	overlay:SetBlendMode("BLEND")
 	button.ButtonOverlay = overlay
 
+	local gInset = elemSize <= 12 and 1.5 or 3
 	local gloss = button:CreateTexture(nil, "OVERLAY", nil, 2)
-	gloss:SetPoint("TOPLEFT", -3, 3)
-	gloss:SetPoint("BOTTOMRIGHT", 3, -3)
+	gloss:SetPoint("TOPLEFT", -gInset, gInset)
+	gloss:SetPoint("BOTTOMRIGHT", gInset, -gInset)
 	gloss:SetTexture(GLOSS_TEXTURE)
 	gloss:SetVertexColor(0.84, 0.75, 0.65)
 	gloss:SetBlendMode("ADD")
@@ -557,8 +571,8 @@ local function CreateAuraWidget(self, filter, frameWidth, iconSize, spacing, gro
 	element.groupSpacing = spacing
 	element.groupLineSpacing = spacing
 	element.forceNewLine = false
-	element.showCount = true
-	element.showDuration = true
+	element.showCount = not (extraOpts and extraOpts.showCount == false)
+	element.showDuration = not (extraOpts and extraOpts.showDuration == false)
 	if extraOpts then
 		if extraOpts.disableMouse then
 			element.disableMouse = true
@@ -570,11 +584,13 @@ local function CreateAuraWidget(self, filter, frameWidth, iconSize, spacing, gro
 			element:SetFrameLevel(extraOpts.frameLevel)
 		end
 	end
-	if auraDurationFormatter then
-		element.durationFormatter = auraDurationFormatter
-	end
-	if highlightExpiringAuras and auraDurationColors then
-		element.durationColors = auraDurationColors
+	if element.showDuration then
+		if auraDurationFormatter then
+			element.durationFormatter = auraDurationFormatter
+		end
+		if highlightExpiringAuras and auraDurationColors then
+			element.durationColors = auraDurationColors
+		end
 	end
 	if filter == "HELPFUL" then
 		element.cancelButton = "RightButtonUp"

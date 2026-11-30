@@ -504,6 +504,14 @@ local trackedDispelButtons = setmetatable({}, { __mode = "k" })
 local trackedInterruptCastbars = setmetatable({}, { __mode = "k" })
 local issecretvalue = _G.issecretvalue or function() return false end
 
+local function IsObjectForbidden(obj)
+	if not obj or not obj.IsForbidden then return false end
+	local ok, forbidden = pcall(obj.IsForbidden, obj)
+	if not ok or issecretvalue(forbidden) then return true end
+	return forbidden == true
+end
+ns.IsObjectForbidden = IsObjectForbidden
+
 function ns.GetThreatGlowSpeed()
 	local s = tonumber(ns.GetOptionsDB().threatGlowSpeed)
 	if not s then return 0.25 end
@@ -1066,14 +1074,16 @@ function ns.ApplyDispelButtonGlow(btn, r, g, b)
 end
 
 function ns.TrackDispelAuraButton(btn, _)
-	if not btn then return end
+	if not btn or IsObjectForbidden(btn) then return end
 	trackedDispelButtons[btn] = true
-	ns.ApplyDispelButtonGlow(btn)
+	pcall(ns.ApplyDispelButtonGlow, btn)
 end
 
 function ns.RefreshAllDispelGlows()
 	for btn in pairs(trackedDispelButtons) do
-		ns.ApplyDispelButtonGlow(btn)
+		if not IsObjectForbidden(btn) then
+			pcall(ns.ApplyDispelButtonGlow, btn)
+		end
 	end
 end
 
@@ -1185,11 +1195,13 @@ end
 
 function ns.RefreshAllCastbarGlows()
 	for cb in pairs(trackedInterruptCastbars) do
-		local shown = cb and cb.IsShown and cb:IsShown()
-		if not issecretvalue(shown) and shown and ns.IsInterruptCastGlowEnabled() then
-			ns.UpdateCastbarInterruptGlow(cb, cb._brunLastNotInterruptible)
-		else
-			ns.StopCastbarInterruptGlow(cb)
+		if cb and not IsObjectForbidden(cb) then
+			local shown = cb.IsShown and cb:IsShown()
+			if not issecretvalue(shown) and shown and ns.IsInterruptCastGlowEnabled() then
+				ns.UpdateCastbarInterruptGlow(cb, cb._brunLastNotInterruptible)
+			else
+				ns.StopCastbarInterruptGlow(cb)
+			end
 		end
 	end
 end
@@ -1468,28 +1480,29 @@ function ns.ApplyMedia()
 	ns.FONT = fontByCat.default
 
 	for bar, cat in pairs(trackedStatusBars) do
-		if bar.SetStatusBarTexture then
-			bar:SetStatusBarTexture(texByCat[cat] or texByCat.default)
+		if not IsObjectForbidden(bar) and bar.SetStatusBarTexture then
+			pcall(bar.SetStatusBarTexture, bar, texByCat[cat] or texByCat.default)
 		end
 	end
 	for tex, cat in pairs(trackedBarTextures) do
-		if tex.SetTexture then
-			tex:SetTexture(texByCat[cat] or texByCat.default)
+		if not IsObjectForbidden(tex) and tex.SetTexture then
+			pcall(tex.SetTexture, tex, texByCat[cat] or texByCat.default)
 		end
 	end
 	for hp in pairs(trackedHealthBars) do
-		if hp.SetAlpha then
-			hp:SetAlpha(alpha)
+		if not IsObjectForbidden(hp) and hp.SetAlpha then
+			pcall(hp.SetAlpha, hp, alpha)
 		end
 	end
 	for fs, info in pairs(trackedFontStrings) do
-		if fs.SetFont then
+		if not IsObjectForbidden(fs) and fs.SetFont then
 			local baseSize = type(info) == "table" and info.size or info
 			local cat = type(info) == "table" and info.category or "default"
 			local fPath = fontByCat[cat] or fontByCat.default
 			local sz = math.max(7, (baseSize or 12) + offset)
-			if not fs:SetFont(fPath, sz, flags) then
-				fs:SetFont(DEFAULT_FONT, sz, flags)
+			local ok, applied = pcall(fs.SetFont, fs, fPath, sz, flags)
+			if ok and not applied then
+				pcall(fs.SetFont, fs, DEFAULT_FONT, sz, flags)
 			end
 		end
 	end

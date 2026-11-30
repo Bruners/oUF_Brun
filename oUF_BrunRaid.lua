@@ -238,6 +238,8 @@ local function CreateRaidStyle(self)
 		local debuffs = ns.CreateAuraWidget(self, "HARMFUL|RAID", 30, 14, 2, "RIGHT", "UP", {
 			maxFrameCount = 2,
 			disableMouse = true,
+			showDuration = false,
+			showCount = false,
 			frameLevel = hp:GetFrameLevel() + 4,
 		})
 		debuffs:SetPoint("CENTER", hp, "CENTER", 0, 0)
@@ -250,9 +252,11 @@ local function CreateRaidStyle(self)
 	end
 
 	if opts.raidShowHoTs == true and ns.CreateAuraWidget then
-		local hots = ns.CreateAuraWidget(self, "HELPFUL|PLAYER", 34, 10, 1, "LEFT", "DOWN", {
+		local hots = ns.CreateAuraWidget(self, "HELPFUL|PLAYER|RAID_IN_COMBAT", 34, 10, 1, "LEFT", "DOWN", {
 			maxFrameCount = 3,
 			disableMouse = true,
+			showDuration = false,
+			showCount = false,
 			frameLevel = hp:GetFrameLevel() + 5,
 		})
 		hots:SetPoint("TOPRIGHT", hp, "TOPRIGHT", -1, -1)
