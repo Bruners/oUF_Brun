@@ -161,10 +161,26 @@ do
 		},
 	}
 
-	local VALID_MODS = { [""] = true, ["shift-"] = true, ["ctrl-"] = true, ["alt-"] = true }
+	local VALID_MODS = {
+		[""] = true,
+		["shift-"] = true,
+		["ctrl-"] = true,
+		["alt-"] = true,
+		["ctrl-shift-"] = true,
+		["alt-shift-"] = true,
+		["alt-ctrl-"] = true,
+	}
 	local VALID_BUTTONS = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true }
-	local FALLBACK_MODS = { "alt-", "ctrl-", "shift-", "ctrl-alt-" }
-	local MOD_LABELS = { [""] = "", ["shift-"] = "Shift+", ["ctrl-"] = "Ctrl+", ["alt-"] = "Alt+", ["ctrl-alt-"] = "Ctrl+Alt+" }
+	local FALLBACK_MODS = { "alt-", "ctrl-", "shift-", "alt-ctrl-" }
+	local MOD_LABELS = {
+		[""] = "",
+		["shift-"] = "Shift+",
+		["ctrl-"] = "Ctrl+",
+		["alt-"] = "Alt+",
+		["ctrl-shift-"] = "Ctrl+Shift+",
+		["alt-shift-"] = "Alt+Shift+",
+		["alt-ctrl-"] = "Alt+Ctrl+",
+	}
 	local BTN_LABELS = { ["1"] = "Left", ["2"] = "Right", ["3"] = "Middle", ["4"] = "Btn 4", ["5"] = "Btn 5" }
 
 	local function FormatComboLabel(mod, button)
@@ -358,6 +374,16 @@ do
 		return ns.GetOptionsDB and (ns.GetOptionsDB().enableClickCast == true) or false
 	end
 
+	local function IsScopeEnabled(scope)
+		if scope == "group" or scope == nil then return true end
+		local opts = ns.GetOptionsDB and ns.GetOptionsDB()
+		if not opts then return false end
+		if scope == "player" then return opts.clickCastPlayer == true end
+		if scope == "target" then return opts.clickCastTarget == true end
+		if scope == "focus" then return opts.clickCastFocus == true end
+		return false
+	end
+
 	local function SetManagedAttr(frame, attrs, key, val)
 		if attrs[key] ~= val then
 			frame:SetAttribute(key, val)
@@ -430,6 +456,17 @@ do
 						if not targetCombo then
 							targetCombo = FormatComboLabel(mod, button)
 						end
+					elseif act == "macro" then
+						local macroText = type(entry.macro) == "string" and entry.macro:match("^%s*(.-)%s*$") or ""
+						if macroText == "" and type(entry.spell) == "string" then
+							macroText = entry.spell:match("^%s*(.-)%s*$") or ""
+						end
+						if macroText ~= "" then
+							plan[mod .. "type" .. button] = "macro"
+							plan[mod .. "macrotext" .. button] = macroText
+							seenCombo[combo] = true
+							enabledCount = enabledCount + 1
+						end
 					elseif act == "focus" or act == "assist" then
 						plan[mod .. "type" .. button] = act
 						seenCombo[combo] = true
@@ -490,6 +527,25 @@ do
 		return lastSummary
 	end
 
+	ns.ResolveClickCastConflict = function(activeIdx)
+		if not activeIdx or not ns.GetClickCastBindings then return end
+		local bindings = ns.GetClickCastBindings()
+		local active = bindings[activeIdx]
+		if type(active) ~= "table" or active.enabled == false then return end
+		local mod = VALID_MODS[active.mod] and active.mod or ""
+		local button = VALID_BUTTONS[active.button] and active.button or "1"
+		local targetCombo = mod .. button
+		for j, other in ipairs(bindings) do
+			if j ~= activeIdx and type(other) == "table" and other.enabled ~= false then
+				local oMod = VALID_MODS[other.mod] and other.mod or ""
+				local oBtn = VALID_BUTTONS[other.button] and other.button or "1"
+				if (oMod .. oBtn) == targetCombo then
+					other.enabled = false
+				end
+			end
+		end
+	end
+
 	local function EnsureActionProxy(frame, fieldKey, actionType)
 		local proxy = frame[fieldKey]
 		if not proxy then
@@ -522,7 +578,7 @@ do
 			end
 			pendingHeaderRegister[frame] = nil
 		end
-		if not IsClickCastEnabled() or not plan then
+		if not IsClickCastEnabled() or not plan or not IsScopeEnabled(clickCastFrames[frame]) then
 			ClearManagedAttrs(frame)
 			return
 		end
@@ -549,20 +605,25 @@ do
 		end
 	end
 
-	ns.RegisterClickCastFrame = function(frame)
+	ns.RegisterClickCastFrame = function(frame, scope)
 		if not frame or clickCastFrames[frame] then return end
-		clickCastFrames[frame] = true
+		scope = scope or "group"
+		clickCastFrames[frame] = scope
 		frame._brunDefaultMenuType = frame:GetAttribute("*type2") or "togglemenu"
-		_G.ClickCastFrames = _G.ClickCastFrames or {}
-		if not _G.ClickCastFrames[frame] then
-			_G.ClickCastFrames[frame] = true
+		if scope == "group" then
+			_G.ClickCastFrames = _G.ClickCastFrames or {}
+			if not _G.ClickCastFrames[frame] then
+				_G.ClickCastFrames[frame] = true
+			end
 		end
 		if InCombatLockdown() then
-			pendingHeaderRegister[frame] = true
+			if scope == "group" then
+				pendingHeaderRegister[frame] = true
+			end
 			pendingClickCastUpdate = true
 			return
 		end
-		if _G.ClickCastHeader and _G.ClickCastHeader.RegisterFrame then
+		if scope == "group" and _G.ClickCastHeader and _G.ClickCastHeader.RegisterFrame then
 			pcall(_G.ClickCastHeader.RegisterFrame, _G.ClickCastHeader, frame)
 		end
 		ApplyClickCastToFrame(frame, ResolveClickCastPlan())

@@ -172,47 +172,52 @@ local function CreateRaidStyle(self)
 	ppbg:SetAlpha(0.3)
 	pp.bg = ppbg
 
-	local leader = hp:CreateTexture(nil, "OVERLAY")
+	local badgeOverlay = CreateFrame("Frame", nil, self)
+	badgeOverlay:SetAllPoints(self)
+	badgeOverlay:SetFrameLevel(math.max(hp:GetFrameLevel(), pp:GetFrameLevel()) + 4)
+	self.BadgeOverlay = badgeOverlay
+
+	local leader = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	leader:SetSize(14, 14)
 	leader:SetPoint("CENTER", hp, "TOP", 0, 1)
 	self.LeaderIndicator = leader
 
-	local masterlooter = hp:CreateTexture(nil, "OVERLAY")
+	local masterlooter = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	masterlooter:SetSize(14, 14)
 	masterlooter:SetPoint("CENTER", hp, "TOP", 14, 1)
 	self.MasterLooterIndicator = masterlooter
 
-	local assistant = hp:CreateTexture(nil, "OVERLAY")
+	local assistant = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	assistant:SetSize(14, 14)
 	assistant:SetPoint("CENTER", hp, "TOP", 0, 1)
 	self.AssistantIndicator = assistant
 
-	local raidrole = hp:CreateTexture(nil, "OVERLAY")
+	local raidrole = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	raidrole:SetSize(14, 14)
 	raidrole:SetPoint("CENTER", hp, "TOP", -28, 1)
 	self.RaidRoleIndicator = raidrole
 
-	local ricon = hp:CreateTexture(nil, "OVERLAY")
+	local ricon = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	ricon:SetSize(14, 14)
 	ricon:SetPoint("CENTER", hp, "TOP", -14, 1)
 	self.RaidTargetIndicator = ricon
 
-	local lfdrole = hp:CreateTexture(nil, "OVERLAY")
+	local lfdrole = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	lfdrole:SetSize(12, 12)
 	lfdrole:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 1, 1)
 	self.GroupRoleIndicator = lfdrole
 
-	local readycheck = hp:CreateTexture(nil, "OVERLAY")
+	local readycheck = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	readycheck:SetSize(16, 16)
 	readycheck:SetPoint("CENTER")
 	self.ReadyCheckIndicator = readycheck
 
-	local resurrect = hp:CreateTexture(nil, "OVERLAY")
+	local resurrect = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	resurrect:SetSize(16, 16)
 	resurrect:SetPoint("CENTER")
 	self.ResurrectIndicator = resurrect
 
-	local summon = hp:CreateTexture(nil, "OVERLAY")
+	local summon = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	summon:SetSize(18, 18)
 	summon:SetPoint("CENTER")
 	self.SummonIndicator = summon
@@ -240,7 +245,7 @@ local function CreateRaidStyle(self)
 			disableMouse = true,
 			showDuration = false,
 			showCount = false,
-			frameLevel = hp:GetFrameLevel() + 4,
+			frameLevel = hp:GetFrameLevel() + 5,
 		})
 		debuffs:SetPoint("CENTER", hp, "CENTER", 0, 0)
 		self.RaidDebuffs = debuffs
@@ -257,10 +262,14 @@ local function CreateRaidStyle(self)
 			disableMouse = true,
 			showDuration = false,
 			showCount = false,
-			frameLevel = hp:GetFrameLevel() + 5,
+			frameLevel = hp:GetFrameLevel() + 6,
 		})
 		hots:SetPoint("TOPRIGHT", hp, "TOPRIGHT", -1, -1)
 		self.RaidHoTs = hots
+	end
+
+	if ns.RegisterTargetHighlightFrame then
+		ns.RegisterTargetHighlightFrame(self)
 	end
 end
 
@@ -402,6 +411,8 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	dummy.classToken = classToken
 	dummy.hp = hp
 	dummy.hpbg = hpbg
+	dummy.testIsTarget = (groupIdx == 1 and memberIdx == 2)
+	dummy.testIsFocus = (groupIdx == 1 and memberIdx == 4)
 	if groupIdx == 1 and memberIdx == 2 then
 		dummy.testThreatStatus = 3
 		dummy.testDebuffCount = 2
@@ -463,6 +474,7 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	pp:SetValue(ppPct)
 	local pr, pg, pb = pwrColor:GetRGB()
 	pp:SetStatusBarColor(pr, pg, pb)
+	dummy.pp = pp
 
 	local ppbg = pp:CreateTexture(nil, "BORDER")
 	ppbg:SetAllPoints()
@@ -534,6 +546,50 @@ function ns.RefreshRaidTestDummyDebuffs()
 		end
 		if dummy.TestHoTs then
 			dummy.TestHoTs:SetShown(active and dummy:IsShown() and showHoTs)
+		end
+	end
+end
+
+function ns.RefreshRaidTestDummyHighlights(enabled)
+	local active = ns.IsTestModeActive and ns.IsTestModeActive() or false
+	if enabled == nil then
+		enabled = not ns.GetOptionsDB or (ns.GetOptionsDB().showTargetHighlight ~= false)
+	end
+	for _, dummy in pairs(testRaidDummies) do
+		local showT = active and enabled and dummy:IsShown() and dummy.testIsTarget == true
+		local showF = active and enabled and dummy:IsShown() and dummy.testIsFocus == true
+		local baseLevel = math.max(dummy.hp and dummy.hp:GetFrameLevel() or dummy:GetFrameLevel(), dummy.pp and dummy.pp:GetFrameLevel() or dummy:GetFrameLevel())
+		if showT or dummy.TargetHighlightBorder then
+			local b = dummy.TargetHighlightBorder
+			if not b then
+				b = CreateFrame("Frame", nil, dummy, BackdropTemplateMixin and "BackdropTemplate" or nil)
+				b:SetPoint("TOPLEFT", dummy, "TOPLEFT", 0, 0)
+				b:SetPoint("BOTTOMRIGHT", dummy, "BOTTOMRIGHT", 0, 0)
+				b:EnableMouse(false)
+				b:SetFrameLevel(baseLevel + 2)
+				if b.SetBackdrop then
+					b:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+					b:SetBackdropBorderColor(1, 1, 1, 0.95)
+				end
+				dummy.TargetHighlightBorder = b
+			end
+			b:SetShown(showT)
+		end
+		if showF or dummy.FocusHighlightBorder then
+			local b = dummy.FocusHighlightBorder
+			if not b then
+				b = CreateFrame("Frame", nil, dummy, BackdropTemplateMixin and "BackdropTemplate" or nil)
+				b:SetPoint("TOPLEFT", dummy, "TOPLEFT", 0, 0)
+				b:SetPoint("BOTTOMRIGHT", dummy, "BOTTOMRIGHT", 0, 0)
+				b:EnableMouse(false)
+				b:SetFrameLevel(baseLevel + 1)
+				if b.SetBackdrop then
+					b:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+					b:SetBackdropBorderColor(1, 0.82, 0.15, 0.90)
+				end
+				dummy.FocusHighlightBorder = b
+			end
+			b:SetShown(showF)
 		end
 	end
 end
@@ -618,6 +674,7 @@ function ns.ToggleRaidTestFrames(testModeActive)
 	ns.ApplyRaidLayout()
 	ns.RefreshRaidTestDummyThreat()
 	ns.RefreshRaidTestDummyDebuffs()
+	ns.RefreshRaidTestDummyHighlights()
 end
 
 --===================================================--

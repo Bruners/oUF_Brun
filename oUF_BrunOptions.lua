@@ -48,6 +48,7 @@ local DEFAULT_OPTIONS = {
 	partyPetShowHealth = true,
 	partyPetShowThreat = false,
 	showPartyTargets = false,
+	showTargetHighlight = true,
 	rangeAlpha = 0.45,
 	showRaidFrames = true,
 	raidInParty = false,
@@ -59,6 +60,9 @@ local DEFAULT_OPTIONS = {
 	raidSpacingX = 5,
 	raidSpacingY = 3,
 	enableClickCast = false,
+	clickCastPlayer = false,
+	clickCastTarget = false,
+	clickCastFocus = false,
 	showPortraits = false,
 	showPartyPortraits = false,
 	use2DPortraits = false,
@@ -90,6 +94,8 @@ local DEFAULT_OPTIONS = {
 	bossShowBuffs = true,
 	bossShowDebuffs = true,
 	bossCastBar = true,
+	showCastbarIcon = true,
+	showCastbarLatency = true,
 	auraSizeOffset = 0,
 	highlightExpiringAuras = true,
 	highlightDispellableDebuffs = true,
@@ -100,6 +106,7 @@ local DEFAULT_OPTIONS = {
 	interruptCastGlowThickness = 2,
 	enableSwingBar = true,
 	enableManaRegenSpark = ((WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == _G.WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)) and true or false,
+	enableEnergyTickSpark = ((WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == _G.WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)) and true or false,
 	enableClassPower = true,
 	useComboDots = false,
 	playerWidth = 252,
@@ -1535,6 +1542,10 @@ local LIVE_OPTIONS = {
 	colorPlayerClass = true,
 	showMinimapIcon = true,
 	enableClickCast = true,
+	clickCastPlayer = true,
+	clickCastTarget = true,
+	clickCastFocus = true,
+	showTargetHighlight = true,
 	enableThreatHighlight = true,
 	threatStyle = true,
 	threatGlowSpeed = true,
@@ -1586,6 +1597,9 @@ local LIVE_OPTIONS = {
 	raidSpacingY = true,
 	rangeAlpha = true,
 	enableManaRegenSpark = true,
+	enableEnergyTickSpark = true,
+	showCastbarIcon = true,
+	showCastbarLatency = true,
 }
 
 local TAB_OPTION_KEYS = {
@@ -1596,7 +1610,7 @@ local TAB_OPTION_KEYS = {
 	frames = {
 		"showPortraits", "showPartyPortraits", "use2DPortraits", "showTargetTarget", "showTargetTargetTarget",
 		"showBossFrames", "bossSpacing", "showArenaFrames", "arenaSpacing",
-		"enableClassPower", "useComboDots", "enableSwingBar", "enableManaRegenSpark", "enableTotemBar", "oUFRuneBar",
+		"enableClassPower", "useComboDots", "enableSwingBar", "enableManaRegenSpark", "enableEnergyTickSpark", "enableTotemBar", "oUFRuneBar",
 	},
 	sizing = {
 		"playerWidth", "playerHeight", "targetWidth", "targetHeight",
@@ -1613,14 +1627,14 @@ local TAB_OPTION_KEYS = {
 		"focusShowBuffs", "focusShowDebuffs", "focusCastBar",
 		"partyShowBuffs", "partyShowDebuffs", "partyCastBar",
 		"petShowAura", "petShowDebuffs", "petCastBar",
-		"bossShowBuffs", "bossShowDebuffs", "bossCastBar", "auraSizeOffset",
+		"bossShowBuffs", "bossShowDebuffs", "bossCastBar", "showCastbarIcon", "showCastbarLatency", "auraSizeOffset",
 		"desaturateOtherDebuffs", "highlightDispellableDebuffs", "dispelGlowStyle", "highlightExpiringAuras",
 		"interruptCastGlow", "interruptCastGlowStyle", "interruptCastGlowColor", "interruptCastGlowThickness",
 	},
 	party = {
 		"hidePartyInRaid", "showPartyPets", "partyPetPosition", "partyPetSpacing", "partyPetOffset",
 		"partyPetShowName", "partyPetShowHealth", "partyPetShowThreat",
-		"showPartyTargets", "partyDebuffPosition", "partySpacing", "rangeAlpha",
+		"showPartyTargets", "showTargetHighlight", "partyDebuffPosition", "partySpacing", "rangeAlpha",
 	},
 	raid = {
 		"showRaidFrames", "raidInParty", "hideCompactRaidManager", "raidShowPrivateAuras",
@@ -1628,7 +1642,7 @@ local TAB_OPTION_KEYS = {
 		"raidSpacingX", "raidSpacingY",
 	},
 	clickcast = {
-		"enableClickCast",
+		"enableClickCast", "clickCastPlayer", "clickCastTarget", "clickCastFocus",
 	},
 	colors = {
 		"healthColorMode", "healthColorPlayerOnly", "friendlyLevelColor", "friendlyLevelUseDifficulty",
@@ -1768,6 +1782,64 @@ local function OpenCustomSpellPopup(initialText, onAccept)
 	pendingCustomSpellInitial = initialText or ""
 	pendingCustomSpellCallback = onAccept
 	local popup = StaticPopup_Show("OUF_BRUN_CLICKCAST_SPELL")
+	if popup then popup:Raise() end
+end
+
+if StaticPopupDialogs then
+	StaticPopupDialogs["OUF_BRUN_CLICKCAST_MACRO"] = {
+		text = "|cffff8000oUF_Brun|r\n\nEnter macro text for this click binding (e.g. /cast [@mouseover,help] Flash Heal):",
+		button1 = ACCEPT or "Accept",
+		button2 = CANCEL or "Cancel",
+		hasEditBox = true,
+		maxLetters = 255,
+		OnShow = function(self)
+			local eb = GetStaticPopupEditBox(self)
+			if eb then
+				eb:SetText(pendingCustomSpellInitial or "")
+				eb:SetFocus()
+				eb:HighlightText()
+			end
+		end,
+		OnAccept = function(self)
+			local eb = GetStaticPopupEditBox(self)
+			local text = eb and eb:GetText() or ""
+			local trimmed = text:match("^%s*(.-)%s*$") or ""
+			if pendingCustomSpellCallback then
+				local cb = pendingCustomSpellCallback
+				pendingCustomSpellCallback = nil
+				pendingCustomSpellInitial = nil
+				cb(trimmed)
+			end
+		end,
+		OnCancel = function()
+			pendingCustomSpellCallback = nil
+			pendingCustomSpellInitial = nil
+		end,
+		EditBoxOnEnterPressed = function(self)
+			local parent = self:GetParent()
+			local eb = GetStaticPopupEditBox(parent)
+			local text = eb and eb:GetText() or ""
+			local trimmed = text:match("^%s*(.-)%s*$") or ""
+			if pendingCustomSpellCallback then
+				local cb = pendingCustomSpellCallback
+				pendingCustomSpellCallback = nil
+				pendingCustomSpellInitial = nil
+				cb(trimmed)
+			end
+			parent:Hide()
+		end,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+		preferredIndex = 3,
+	}
+end
+
+local function OpenCustomMacroPopup(initialText, onAccept)
+	if not StaticPopup_Show then return end
+	pendingCustomSpellInitial = initialText or ""
+	pendingCustomSpellCallback = onAccept
+	local popup = StaticPopup_Show("OUF_BRUN_CLICKCAST_MACRO")
 	if popup then popup:Raise() end
 end
 
@@ -3038,7 +3110,7 @@ function ns.ToggleConfigGUI()
 			refreshArenaGap()
 		end
 
-		local card2 = CreateCard(p, "Class & Combat Bars", 180, 174)
+		local card2 = CreateCard(p, "Class & Combat Bars", 204, 174)
 		local classBars = {
 			{ key = "enableClassPower", label = "Class Power, Combo Points & Stagger", tip = "Show Combo Points, Holy Power, Chi, Soul Shards, Arcane Charges, Essence, or Stagger." },
 			{
@@ -3051,6 +3123,7 @@ function ns.ToggleConfigGUI()
 			},
 			{ key = "enableSwingBar", label = "Player Swing Timer Bar", tip = "Display melee and ranged auto-attack swing timer bars." },
 			{ key = "enableManaRegenSpark", label = "Mana Regen / 5-Second Rule Spark", tip = "Show a 5-second rule spark (gold) and 2-second mana regen tick spark (cyan) on your Player mana bar." },
+			{ key = "enableEnergyTickSpark", label = "Energy Tick Spark (2s Rogue / Cat)", tip = "Show a 2-second feathered gold energy tick spark on your Player energy bar." },
 			{ key = "enableTotemBar", label = "Clickable Totem Bar above Player", tip = "Style and anchor Shaman/class totems above your Player frame." },
 			{ key = "oUFRuneBar", label = "Use oUF Death Knight Rune Bar", tip = "Replace Blizzard's default Death Knight Rune Frame with oUF runes." },
 		}
@@ -3237,6 +3310,82 @@ function ns.ToggleConfigGUI()
 	do
 		local p = pages.auras
 		local card1 = CreateCard(p, "Unit Auras & Castbars", 180, 4)
+
+		local castHdrLive = card1:CreateFontString(nil, "OVERLAY")
+		castHdrLive:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		castHdrLive:SetPoint("TOPRIGHT", -12, -8)
+		castHdrLive:SetTextColor(0.35, 0.78, 0.45)
+		castHdrLive:SetText("LIVE")
+
+		local iconToggleBtn = CreateFrame("Button", nil, card1)
+		iconToggleBtn:SetSize(92, 18)
+		iconToggleBtn:SetPoint("RIGHT", castHdrLive, "LEFT", -8, 0)
+		local iconBox = CreateCheckVisual(iconToggleBtn)
+		iconBox:SetPoint("RIGHT", 0, 0)
+		local iconLbl = iconToggleBtn:CreateFontString(nil, "OVERLAY")
+		iconLbl:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		iconLbl:SetPoint("RIGHT", iconBox, "LEFT", -5, 0)
+		iconLbl:SetTextColor(0.85, 0.85, 0.90)
+		iconLbl:SetText("Spell Icons")
+		local showIconsChecked = (ns.GetOptionsDB().showCastbarIcon ~= false)
+		local function RefreshCastIconsBox()
+			iconBox:SetCheckedVisual(showIconsChecked, true)
+		end
+		checkboxes["showCastbarIcon"] = {
+			SetChecked = function(_, val)
+				showIconsChecked = (val ~= false)
+				RefreshCastIconsBox()
+			end,
+		}
+		iconToggleBtn:SetScript("OnClick", function()
+			showIconsChecked = not showIconsChecked
+			RefreshCastIconsBox()
+			OnOptionChanged("showCastbarIcon", showIconsChecked)
+		end)
+		iconToggleBtn:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Castbar Spell Icons", 1, 0.82, 0)
+			GameTooltip:AddLine("Show a framed spell icon next to Player, Target, Focus, Party, Pet, and Boss castbars.", 0.85, 0.85, 0.9, true)
+			GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+			GameTooltip:Show()
+		end)
+		iconToggleBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		RefreshCastIconsBox()
+
+		local latToggleBtn = CreateFrame("Button", nil, card1)
+		latToggleBtn:SetSize(74, 18)
+		latToggleBtn:SetPoint("RIGHT", iconToggleBtn, "LEFT", -10, 0)
+		local latBox = CreateCheckVisual(latToggleBtn)
+		latBox:SetPoint("RIGHT", 0, 0)
+		local latLbl = latToggleBtn:CreateFontString(nil, "OVERLAY")
+		latLbl:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		latLbl:SetPoint("RIGHT", latBox, "LEFT", -5, 0)
+		latLbl:SetTextColor(0.85, 0.85, 0.90)
+		latLbl:SetText("Latency")
+		local showLatChecked = (ns.GetOptionsDB().showCastbarLatency ~= false)
+		local function RefreshCastLatBox()
+			latBox:SetCheckedVisual(showLatChecked, true)
+		end
+		checkboxes["showCastbarLatency"] = {
+			SetChecked = function(_, val)
+				showLatChecked = (val ~= false)
+				RefreshCastLatBox()
+			end,
+		}
+		latToggleBtn:SetScript("OnClick", function()
+			showLatChecked = not showLatChecked
+			RefreshCastLatBox()
+			OnOptionChanged("showCastbarLatency", showLatChecked)
+		end)
+		latToggleBtn:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Player Castbar Latency (SafeZone)", 1, 0.82, 0)
+			GameTooltip:AddLine("Show the red latency safe zone and ms readout on the Player castbar.", 0.85, 0.85, 0.9, true)
+			GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+			GameTooltip:Show()
+		end)
+		latToggleBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		RefreshCastLatBox()
 
 		local colBuffsX, colDebuffsX, colCastX = 205, 285, 365
 		local colHeaders = {
@@ -3542,6 +3691,42 @@ function ns.ToggleConfigGUI()
 	do
 		local p = pages.party
 		local card1 = CreateCard(p, "Party Layout & Debuffs", 154, 4)
+
+		local hlToggleBtn = CreateFrame("Button", nil, card1)
+		hlToggleBtn:SetSize(166, 18)
+		hlToggleBtn:SetPoint("TOPRIGHT", -12, -5)
+		local hlBox = CreateCheckVisual(hlToggleBtn)
+		hlBox:SetPoint("RIGHT", 0, 0)
+		local hlLbl = hlToggleBtn:CreateFontString(nil, "OVERLAY")
+		hlLbl:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		hlLbl:SetPoint("RIGHT", hlBox, "LEFT", -6, 0)
+		hlLbl:SetTextColor(0.85, 0.85, 0.90)
+		hlLbl:SetText("Target/Focus Border (LIVE)")
+		local showHlChecked = (ns.GetOptionsDB().showTargetHighlight ~= false)
+		local function RefreshHlBox()
+			hlBox:SetCheckedVisual(showHlChecked, true)
+		end
+		checkboxes["showTargetHighlight"] = {
+			SetChecked = function(_, val)
+				showHlChecked = (val ~= false)
+				RefreshHlBox()
+			end,
+		}
+		hlToggleBtn:SetScript("OnClick", function()
+			showHlChecked = not showHlChecked
+			RefreshHlBox()
+			OnOptionChanged("showTargetHighlight", showHlChecked)
+		end)
+		hlToggleBtn:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Highlight Target & Focus", 1, 0.82, 0)
+			GameTooltip:AddLine("Show a crisp white inner border on your current Target and gold border on your Focus across Party, Party Pets, and Raid frames.", 0.85, 0.85, 0.9, true)
+			GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+			GameTooltip:Show()
+		end)
+		hlToggleBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		RefreshHlBox()
+
 		local pHideRow = CreateToggleRow(card1, {
 			key = "hidePartyInRaid",
 			label = "Hide Party Frames when in a Raid",
@@ -4055,7 +4240,7 @@ function ns.ToggleConfigGUI()
 	-- Page 7: Click-Cast
 	do
 		local p = pages.clickcast
-		local card1 = CreateCard(p, "Click-Casting (Party & Raid)", 66, 10)
+		local card1 = CreateCard(p, "Click-Casting", 96, 6)
 		local ccEnableRow = CreateToggleRow(card1, {
 			key = "enableClickCast",
 			label = "Enable Click-Casting on Party & Raid Frames",
@@ -4066,7 +4251,50 @@ function ns.ToggleConfigGUI()
 			if pageRefreshers.party then pageRefreshers.party() end
 		end)
 
-		local card2 = CreateCard(p, "Class Click Bindings", 258, 84)
+		local scopeLbl = card1:CreateFontString(nil, "OVERLAY")
+		scopeLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		scopeLbl:SetPoint("TOPLEFT", 14, -66)
+		scopeLbl:SetTextColor(0.92, 0.92, 0.95)
+		scopeLbl:SetText("Also Apply To:")
+
+		local scopeLiveBadge = card1:CreateFontString(nil, "OVERLAY")
+		scopeLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		scopeLiveBadge:SetPoint("TOPRIGHT", -14, -67)
+		scopeLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		scopeLiveBadge:SetText("LIVE")
+
+		local scopeDefs = {
+			{ key = "clickCastPlayer", label = "Player", w = 60, tip = "Also apply your click-cast bindings to the Player frame." },
+			{ key = "clickCastTarget", label = "Target", w = 60, tip = "Also apply your click-cast bindings to the Target frame." },
+			{ key = "clickCastFocus", label = "Focus", w = 60, tip = "Also apply your click-cast bindings to the Focus frame." },
+		}
+		local scopeBtns = {}
+		for idx, def in ipairs(scopeDefs) do
+			local b = CreateActionButton(card1, def.label, def.w, 19, function()
+				local opts = ns.GetOptionsDB()
+				if opts.enableClickCast ~= true then return end
+				local newVal = not (opts[def.key] == true)
+				OnOptionChanged(def.key, newVal)
+				if pageRefreshers.clickcast then pageRefreshers.clickcast() end
+			end)
+			if idx == 1 then
+				b:SetPoint("TOPLEFT", 112, -62)
+			else
+				b:SetPoint("LEFT", scopeBtns[idx - 1], "RIGHT", 6, 0)
+			end
+			b:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine("Click-Cast on " .. def.label .. " Frame", 1, 0.82, 0)
+				GameTooltip:AddLine(def.tip, 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Party, Party Pets & Raid are always included when Click-Casting is enabled.", 0.7, 0.7, 0.78, true)
+				GameTooltip:Show()
+			end)
+			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			b.scopeKey = def.key
+			scopeBtns[idx] = b
+		end
+
+		local card2 = CreateCard(p, "Class Click Bindings", 258, 108)
 		local ccOffset = 0
 		local CC_VISIBLE_ROWS = 7
 
@@ -4075,12 +4303,18 @@ function ns.ToggleConfigGUI()
 			{ value = "shift-", label = "Shift" },
 			{ value = "ctrl-", label = "Ctrl" },
 			{ value = "alt-", label = "Alt" },
+			{ value = "ctrl-shift-", label = "Ctrl+Shift" },
+			{ value = "alt-shift-", label = "Alt+Shift" },
+			{ value = "alt-ctrl-", label = "Alt+Ctrl" },
 		}
 		local MOD_TEXT = {
 			[""] = "None",
 			["shift-"] = "Shift",
 			["ctrl-"] = "Ctrl",
 			["alt-"] = "Alt",
+			["ctrl-shift-"] = "Ctrl+Shift",
+			["alt-shift-"] = "Alt+Shift",
+			["alt-ctrl-"] = "Alt+Ctrl",
 		}
 		local BTN_CHOICES = {
 			{ value = "1", label = "Left" },
@@ -4177,8 +4411,8 @@ function ns.ToggleConfigGUI()
 		end
 		AddColHeader("On", 12)
 		AddColHeader("Modifier", 34)
-		AddColHeader("Button", 102)
-		AddColHeader("Action / Spell", 172)
+		AddColHeader("Button", 110)
+		AddColHeader("Action / Spell", 174)
 
 		local ccScrollTrack = card2:CreateTexture(nil, "BORDER")
 		ccScrollTrack:SetPoint("TOPRIGHT", -6, -46)
@@ -4234,6 +4468,7 @@ function ns.ToggleConfigGUI()
 				{ value = "__ACT__:focus", label = "Focus Unit", r = 1, g = 0.84, b = 0.45 },
 				{ value = "__ACT__:assist", label = "Assist Unit", r = 1, g = 0.84, b = 0.45 },
 				{ value = "__CUSTOM__", label = "Type Custom Spell...", r = 0.45, g = 0.82, b = 1 },
+				{ value = "__MACRO__", label = "Custom Macro...", r = 0.45, g = 0.92, b = 0.65 },
 			}
 			local spells = ns.GetPlayerSpellbookSpells and ns.GetPlayerSpellbookSpells() or {}
 			for _, spellName in ipairs(spells) do
@@ -4260,6 +4495,9 @@ function ns.ToggleConfigGUI()
 				local entry = bindings and bindings[row._idx]
 				if not entry then return end
 				entry.enabled = (entry.enabled == false) and true or false
+				if entry.enabled and ns.ResolveClickCastConflict then
+					ns.ResolveClickCastConflict(row._idx)
+				end
 				ApplyBindingChanges()
 			end)
 			cb:SetScript("OnEnter", function(self)
@@ -4270,39 +4508,48 @@ function ns.ToggleConfigGUI()
 			end)
 			cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-			local modBtn = CreatePickerButton(row, 62, function(self)
+			local modBtn = CreatePickerButton(row, 74, function(self)
 				local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings()
 				local entry = bindings and bindings[row._idx]
 				if not entry then return end
-				OpenChoiceDropdown(self, MOD_CHOICES, entry.mod or "", 96, function(chosen)
+				OpenChoiceDropdown(self, MOD_CHOICES, entry.mod or "", 108, function(chosen)
 					entry.mod = chosen
+					if ns.ResolveClickCastConflict then
+						ns.ResolveClickCastConflict(row._idx)
+					end
 					ApplyBindingChanges()
 				end)
 			end)
 			modBtn:SetPoint("LEFT", 26, 0)
 			row.modBtn = modBtn
 
-			local btnBtn = CreatePickerButton(row, 64, function(self)
+			local btnBtn = CreatePickerButton(row, 58, function(self)
 				local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings()
 				local entry = bindings and bindings[row._idx]
 				if not entry then return end
 				OpenChoiceDropdown(self, BTN_CHOICES, entry.button or "1", 100, function(chosen)
 					entry.button = chosen
+					if ns.ResolveClickCastConflict then
+						ns.ResolveClickCastConflict(row._idx)
+					end
 					ApplyBindingChanges()
 				end)
 			end)
-			btnBtn:SetPoint("LEFT", 94, 0)
+			btnBtn:SetPoint("LEFT", 104, 0)
 			row.btnBtn = btnBtn
 
-			local actBtn = CreatePickerButton(row, 196, function(self)
+			local actBtn = CreatePickerButton(row, 190, function(self)
 				local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings()
 				local entry = bindings and bindings[row._idx]
 				if not entry then return end
 				local curVal
-				if (entry.action or "spell") == "spell" then
+				local curAct = entry.action or "spell"
+				if curAct == "spell" then
 					curVal = entry.spell or ""
+				elseif curAct == "macro" then
+					curVal = "__MACRO__"
 				else
-					curVal = "__ACT__:" .. entry.action
+					curVal = "__ACT__:" .. curAct
 				end
 				OpenChoiceDropdown(self, BuildSpellMenuItems(), curVal, 218, function(chosen)
 					if chosen == "__CUSTOM__" then
@@ -4310,6 +4557,16 @@ function ns.ToggleConfigGUI()
 							if typedSpell and typedSpell ~= "" then
 								entry.action = "spell"
 								entry.spell = typedSpell
+								ApplyBindingChanges()
+							end
+						end)
+					elseif chosen == "__MACRO__" then
+						local initMacro = entry.action == "macro" and (entry.macro or entry.spell) or ""
+						OpenCustomMacroPopup(initMacro, function(typedMacro)
+							if typedMacro and typedMacro ~= "" then
+								entry.action = "macro"
+								entry.macro = typedMacro
+								entry.spell = ""
 								ApplyBindingChanges()
 							end
 						end)
@@ -4324,7 +4581,7 @@ function ns.ToggleConfigGUI()
 					end
 				end)
 			end)
-			actBtn:SetPoint("LEFT", 164, 0)
+			actBtn:SetPoint("LEFT", 166, 0)
 			row.actBtn = actBtn
 
 			local delBtn = CreateActionButton(row, "x", 20, 20, function()
@@ -4360,7 +4617,14 @@ function ns.ToggleConfigGUI()
 		summaryText:SetWordWrap(false)
 
 		pageRefreshers.clickcast = function()
-			local ccEnabled = (ns.GetOptionsDB().enableClickCast == true)
+			local opts = ns.GetOptionsDB()
+			local ccEnabled = (opts.enableClickCast == true)
+			scopeLbl:SetAlpha(ccEnabled and 1 or 0.45)
+			scopeLiveBadge:SetAlpha(ccEnabled and 1 or 0.4)
+			for _, b in ipairs(scopeBtns) do
+				b:SetActive(ccEnabled and (opts[b.scopeKey] == true))
+				b:SetAlpha(ccEnabled and 1 or 0.45)
+			end
 			local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings() or {}
 			local total = #bindings
 			local maxOff = math.max(0, total - CC_VISIBLE_ROWS)
@@ -4410,6 +4674,17 @@ function ns.ToggleConfigGUI()
 							row.actBtn.text:SetTextColor(0.92, 0.92, 0.95)
 						else
 							row.actBtn.text:SetText("Select spell...")
+							row.actBtn.text:SetTextColor(0.55, 0.55, 0.62)
+						end
+					elseif act == "macro" then
+						local m = type(entry.macro) == "string" and entry.macro ~= "" and entry.macro
+							or (type(entry.spell) == "string" and entry.spell ~= "" and entry.spell or nil)
+						if m then
+							local firstLine = m:match("^%s*([^\r\n]+)") or m
+							row.actBtn.text:SetText("Macro: " .. firstLine)
+							row.actBtn.text:SetTextColor(0.45, 0.92, 0.65)
+						else
+							row.actBtn.text:SetText("Edit macro...")
 							row.actBtn.text:SetTextColor(0.55, 0.55, 0.62)
 						end
 					else

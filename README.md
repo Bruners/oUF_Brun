@@ -3,16 +3,17 @@
 Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** for **WoW Forever** and **Retail** (`Interface: 120105, 120107, 16001`).
 
 ## Features
-- **Unit Frames**: Player, Target, Target of Target (`ToT`), Target of Target's Target (`ToToT`), Pet, Focus, Focus Target, Boss `1–5`, Arena `1–5`, Party (`1–4` + Party Pets + Party Targets), and an optional 8-group compact Raid grid.
+- **Unit Frames**: Player, Target, Target of Target (`ToT`), Target of Target's Target (`ToToT`), Pet, Focus, Focus Target, Boss `1–5`, Arena `1–5`, Party (`1–4` + Party Pets + Party Targets), an optional 8-group compact Raid grid, plus toggleable **Mana Regen / 5-Second Rule** and **Energy Tick** sparks.
 - **Per-Unit Sizing**: Customize exact width and height (`px`) for every unit frame and swing bar, plus per-unit aura icon sizes, under `/brun` → **Sizing**.
 - **Auras, Castbars & Highlights**:
-  - Per-unit Buffs / Debuffs / Castbar matrix for Player, Target, Focus, Party, Pet, and Boss.
+  - Per-unit Buffs / Debuffs / Castbar matrix for Player, Target, Focus, Party, Pet, and Boss, with optional framed **Spell Icons**, Player castbar latency **`SafeZone`** (`ms`), and uninterruptible castbar shield & silver border cues.
   - Player debuff prioritization + optional desaturation of other players' debuffs, class-dispel highlights with optional animated debuff glows (`Pixel`, `Button`, `Autocast`), configurable **Glow Interruptible Castbars** (color swatch, style, width; enemy casts only), expiring timer color warnings (`<=10s` / `<=5s`), and Raid Private Auras & optional player HoT indicators.
-- **Party & Party Pets**:
+- **Party & Raid**:
   - Dedicated **Party Pets** controls with live `Below` / `Right` / `Left` anchoring, live `Width × Height` steppers, live dual-axis **X Gap & Y Offset** sliders (`-40..60 px` / `-40..40 px`), and live `Name` / `Health` / `Threat` display toggles.
+  - Optional crisp white **Target** & gold **Focus** highlight borders across Party, Party Pets, and Raid frames.
 - **Click-Casting (`oUF_BrunClickCast.lua`)**:
-  - Optional per-class HealKit-style click bindings on Party, Party Pets, and Raid frames (`Left`, `Right`, `Middle`, `Btn 4`, `Btn 5` + `Shift`/`Ctrl`/`Alt`).
-  - Preserves Blizzard's unit menu (`Whisper`, `Uninvite`, `Trade`, `Inspect`) on plain Right-Click with automatic fallback if rebound.
+  - Optional per-class HealKit-style click bindings on Party, Party Pets, and Raid frames (with optional expansion to `Player`, `Target`, and `Focus`), supporting `Left`, `Right`, `Middle`, `Btn 4`, `Btn 5` + single or combo modifiers (`Shift`, `Ctrl`, `Alt`, `Ctrl+Shift`, `Alt+Shift`, `Alt+Ctrl`), **`Custom Macro...`** scripts, and automatic conflict resolution.
+  - Preserves Blizzard's unit menu (`Whisper`, `Uninvite`, `Trade`, `Inspect`) and targeting via secure fallback proxies.
 - **Aggro & Threat**:
   - Live visual threat styles (`Border`, `Outer Glow`, `Tint`, `Badge`, `Glow + Badge`), plus **LibCustomGlow-1.0** styles (`Pixel Glow`, `Autocast`, `Button Glow`, `Proc Glow`, `Pixel + Badge`, `Autocast + Badge`) with live Speed, Lines/Particles, Width, Autocast Scale, and Pixel Border Backing controls.
   - Optional Target Threat % pill (`100%` tank scale or `110%`/`130%` raw pull threshold).

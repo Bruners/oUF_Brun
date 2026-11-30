@@ -878,12 +878,22 @@ ApplyTestDebuffs = function()
 	end
 end
 
+local function ApplyEdgeBackdrop(widget, backdropDef)
+	if not widget.SetBackdrop and BackdropTemplateMixin then
+		Mixin(widget, BackdropTemplateMixin)
+		if widget.OnBackdropLoaded then widget:OnBackdropLoaded() end
+	end
+	if widget.SetBackdrop then
+		widget:SetBackdrop(backdropDef)
+	end
+end
+
 --===================================================--
 -- Castbar (Interrupt Attribution, Hold & Boolean Color)
 --===================================================--
 
 local castNormalColor = CreateColor(1.0, 0.7, 0.0)
-local castShieldColor = CreateColor(0.65, 0.65, 0.65)
+local castShieldColor = CreateColor(0.54, 0.57, 0.64)
 local castFailedColor = CreateColor(0.85, 0.2, 0.2)
 
 local function UpdateCastbarColor(element, _, _, notInterruptible)
@@ -893,6 +903,21 @@ local function UpdateCastbarColor(element, _, _, notInterruptible)
 		local tex = element:GetStatusBarTexture()
 		if tex and tex.SetVertexColorFromBoolean then
 			tex:SetVertexColorFromBoolean(notInterruptible, castShieldColor, castNormalColor)
+		end
+		if element.ShieldOverlay then
+			if notInterruptible == nil then
+				element.ShieldOverlay:SetAlpha(0)
+				element.ShieldOverlay:Hide()
+			elseif element.ShieldOverlay.SetAlphaFromBoolean then
+				element.ShieldOverlay:Show()
+				element.ShieldOverlay:SetAlphaFromBoolean(notInterruptible, 1, 0)
+			elseif not issecretvalue(notInterruptible) then
+				element.ShieldOverlay:SetAlpha(1)
+				element.ShieldOverlay:SetShown(notInterruptible == true)
+			else
+				element.ShieldOverlay:SetAlpha(0)
+				element.ShieldOverlay:Hide()
+			end
 		end
 		if not element.isFriendlyUnitCastbar and ns.UpdateCastbarInterruptGlow then
 			ns.UpdateCastbarInterruptGlow(element, notInterruptible)
@@ -908,12 +933,13 @@ local function PostCastStart(element, unit, spellID, notInterruptible)
 		element.Time.binding:SetEnabled(true)
 	end
 	if element.SafeZone then
-		local showLatency = (unit == "player")
+		local showLatency = (unit == "player") and (not ns.GetOptionsDB or ns.GetOptionsDB().showCastbarLatency ~= false)
 		element.SafeZone:SetShown(showLatency)
 		if element.Latency then
 			element.Latency:SetShown(showLatency)
 			if showLatency then
-				element.Latency:SetFormattedText("%dms", select(4, GetNetStats()))
+				local worldLag = select(4, GetNetStats()) or select(3, GetNetStats()) or 0
+				element.Latency:SetFormattedText("%dms", worldLag)
 			end
 		end
 	end
@@ -922,6 +948,10 @@ end
 local function PostCastFail(element)
 	if ns.StopCastbarInterruptGlow then
 		ns.StopCastbarInterruptGlow(element)
+	end
+	if element.ShieldOverlay then
+		element.ShieldOverlay:SetAlpha(0)
+		element.ShieldOverlay:Hide()
 	end
 	local tex = element:GetStatusBarTexture()
 	if tex then
@@ -990,7 +1020,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cb.Spark = cbsp
 
 	if isPlayer then
-		local safezone = cb:CreateTexture(nil, "BORDER")
+		local safezone = cb:CreateTexture(nil, "ARTWORK", nil, 2)
 		safezone:SetTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("castbar") or TEXTURE)
 		if ns.TrackBarTexture then ns.TrackBarTexture(safezone, "castbar") end
 		safezone:SetVertexColor(0.85, 0.15, 0.15, 0.65)
@@ -1030,7 +1060,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cb.Delay = cbdelay
 
 	local cbtext = cb:CreateFontString(nil, "OVERLAY")
-	cbtext:SetPoint("LEFT", 15, 1)
+	cbtext:SetPoint("LEFT", 4, 1)
 	cbtext:SetPoint("RIGHT", cbdelay, "LEFT", -4, 0)
 	cbtext:SetWordWrap(false)
 	cbtext:SetTextColor(1, 1, 1)
@@ -1040,11 +1070,61 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	if ns.TrackFontString then ns.TrackFontString(cbtext, SMALL_FONT_SIZE, "castbar") end
 	cb.Text = cbtext
 
-	local cbicon = cb:CreateTexture(nil, "OVERLAY")
-	cbicon:SetSize(15, 15)
+	local iconHolder = CreateFrame("Frame", nil, cb)
+	iconHolder:SetSize(14, 14)
+	iconHolder:SetPoint("TOPRIGHT", cb, "TOPLEFT", -4, 0)
+	ApplyBackdrop(iconHolder)
+	iconHolder:SetShown(not ns.GetOptionsDB or ns.GetOptionsDB().showCastbarIcon ~= false)
+	cb.IconHolder = iconHolder
+
+	local cbicon = iconHolder:CreateTexture(nil, "ARTWORK")
+	cbicon:SetAllPoints(iconHolder)
 	cbicon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	cbicon:SetPoint("TOPLEFT", -2, 0)
 	cb.Icon = cbicon
+
+	if not isPlayer then
+		local shieldOverlay = CreateFrame("Frame", nil, cb)
+		shieldOverlay:SetAllPoints(cb)
+		shieldOverlay:SetFrameLevel(cb:GetFrameLevel() + 3)
+		shieldOverlay:EnableMouse(false)
+		shieldOverlay:SetAlpha(0)
+		shieldOverlay:Hide()
+
+		local shieldBorder = CreateFrame("Frame", nil, shieldOverlay, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		shieldBorder:SetPoint("TOPLEFT", cb, "TOPLEFT", -1, 1)
+		shieldBorder:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", 1, -1)
+		shieldBorder:EnableMouse(false)
+		ApplyEdgeBackdrop(shieldBorder, { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+		if shieldBorder.SetBackdropBorderColor then
+			shieldBorder:SetBackdropBorderColor(0.84, 0.88, 0.96, 0.95)
+		end
+
+		local shieldIcon = shieldOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
+		shieldIcon:SetSize(13, 13)
+		local atlasApplied = false
+		if C_Texture and C_Texture.GetAtlasInfo then
+			for _, atlas in ipairs({ "nameplates-InterruptShield", "UI-CastingBar-Small-Shield" }) do
+				if C_Texture.GetAtlasInfo(atlas) then
+					shieldIcon:SetAtlas(atlas, false)
+					atlasApplied = true
+					break
+				end
+			end
+		end
+		if not atlasApplied then
+			shieldIcon:SetTexture(132362)
+			shieldIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			shieldIcon:SetDesaturated(true)
+			shieldIcon:SetVertexColor(0.92, 0.94, 1, 1)
+		end
+		if iconHolder:IsShown() then
+			shieldIcon:SetPoint("CENTER", iconHolder, "BOTTOMRIGHT", 1, -1)
+		else
+			shieldIcon:SetPoint("RIGHT", cb, "LEFT", -3, 0)
+		end
+		cb.ShieldOverlay = shieldOverlay
+		cb.UninterruptibleShield = shieldIcon
+	end
 
 	cb.PostCastStart = PostCastStart
 	cb.PostCastInterruptible = UpdateCastbarColor
@@ -1054,10 +1134,18 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 		if ns.StopCastbarInterruptGlow then
 			ns.StopCastbarInterruptGlow(el)
 		end
+		if el.ShieldOverlay then
+			el.ShieldOverlay:SetAlpha(0)
+			el.ShieldOverlay:Hide()
+		end
 	end
 	cb:HookScript("OnHide", function(el)
 		if ns.StopCastbarInterruptGlow then
 			ns.StopCastbarInterruptGlow(el)
+		end
+		if el.ShieldOverlay then
+			el.ShieldOverlay:SetAlpha(0)
+			el.ShieldOverlay:Hide()
 		end
 	end)
 
@@ -1179,16 +1267,6 @@ local THREAT_GLOW_RING_BACKDROP = {
 	edgeFile = "Interface\\Buttons\\WHITE8X8",
 	edgeSize = 1,
 }
-
-local function ApplyEdgeBackdrop(widget, backdropDef)
-	if not widget.SetBackdrop and BackdropTemplateMixin then
-		Mixin(widget, BackdropTemplateMixin)
-		if widget.OnBackdropLoaded then widget:OnBackdropLoaded() end
-	end
-	if widget.SetBackdrop then
-		widget:SetBackdrop(backdropDef)
-	end
-end
 
 local function EnsureThreatBorder(frame)
 	if frame.ThreatBorder then return frame.ThreatBorder end
@@ -1470,6 +1548,137 @@ local function UpdateTargetThreat(watcher)
 	threatBar.bg:SetVertexColor(r, g, b)
 	threatBar.text:SetFormattedText("%d%%", rounded)
 	threatBar:Show()
+end
+
+--===================================================--
+-- Target & Focus Highlights (Party / Raid)
+--===================================================--
+
+do
+	local TARGET_FOCUS_EDGE_BACKDROP = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 }
+	local targetHighlightFrames = {}
+
+	local function EnsureHighlightBorder(frame, fieldKey, levelOffset, r, g, b, a)
+		local border = frame[fieldKey]
+		if border then return border end
+		border = CreateFrame("Frame", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		border:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+		border:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+		border:EnableMouse(false)
+		local hpLevel = frame.Health and frame.Health.GetFrameLevel and frame.Health:GetFrameLevel() or frame:GetFrameLevel()
+		local ppLevel = frame.Power and frame.Power.GetFrameLevel and frame.Power:GetFrameLevel() or frame:GetFrameLevel()
+		border:SetFrameLevel(math.max(hpLevel, ppLevel) + levelOffset)
+		ApplyEdgeBackdrop(border, TARGET_FOCUS_EDGE_BACKDROP)
+		if border.SetBackdropBorderColor then
+			border:SetBackdropBorderColor(r, g, b, a)
+		end
+		border:SetAlpha(0)
+		border:Hide()
+		frame[fieldKey] = border
+		return border
+	end
+
+	local function ApplyUnitMatch(border, existsFlag, unit, compareUnit)
+		if not existsFlag then
+			border:SetAlpha(0)
+			border:Hide()
+			return
+		end
+		local ok, matched = pcall(UnitIsUnit, unit, compareUnit)
+		if not ok or matched == nil then
+			border:SetAlpha(0)
+			border:Hide()
+			return
+		end
+		if border.SetAlphaFromBoolean then
+			border:Show()
+			border:SetAlphaFromBoolean(matched, 1, 0)
+		elseif not issecretvalue(matched) then
+			border:SetAlpha(1)
+			border:SetShown(matched == true)
+		else
+			border:SetAlpha(0)
+			border:Hide()
+		end
+	end
+
+	local function UpdateFrameHighlight(frame, enabled, hasTarget, hasFocus)
+		if not frame or (ns.IsObjectForbidden and ns.IsObjectForbidden(frame)) then return end
+		if not enabled then
+			if frame.TargetHighlightBorder then
+				frame.TargetHighlightBorder:SetAlpha(0)
+				frame.TargetHighlightBorder:Hide()
+			end
+			if frame.FocusHighlightBorder then
+				frame.FocusHighlightBorder:SetAlpha(0)
+				frame.FocusHighlightBorder:Hide()
+			end
+			return
+		end
+
+		if testModeActive and frame._brunTestActive then
+			local tBorder = EnsureHighlightBorder(frame, "TargetHighlightBorder", 2, 1.0, 1.0, 1.0, 0.95)
+			local fBorder = EnsureHighlightBorder(frame, "FocusHighlightBorder", 1, 1.0, 0.82, 0.15, 0.90)
+			local showT = (frame == _G.oUF_Party1)
+			local showF = (frame == _G.oUF_Party2)
+			tBorder:SetAlpha(showT and 1 or 0)
+			tBorder:SetShown(showT)
+			fBorder:SetAlpha(showF and 1 or 0)
+			fBorder:SetShown(showF)
+			return
+		end
+
+		local unit = frame.unit or (frame.GetAttribute and frame:GetAttribute("unit")) or frame.__unit
+		if not unit or not frame:IsShown() then
+			if frame.TargetHighlightBorder then
+				frame.TargetHighlightBorder:SetAlpha(0)
+				frame.TargetHighlightBorder:Hide()
+			end
+			if frame.FocusHighlightBorder then
+				frame.FocusHighlightBorder:SetAlpha(0)
+				frame.FocusHighlightBorder:Hide()
+			end
+			return
+		end
+
+		local tBorder = EnsureHighlightBorder(frame, "TargetHighlightBorder", 2, 1.0, 1.0, 1.0, 0.95)
+		local fBorder = EnsureHighlightBorder(frame, "FocusHighlightBorder", 1, 1.0, 0.82, 0.15, 0.90)
+		ApplyUnitMatch(tBorder, hasTarget, unit, "target")
+		ApplyUnitMatch(fBorder, hasFocus, unit, "focus")
+	end
+
+	function ns.UpdateTargetFocusHighlights()
+		local enabled = not ns.GetOptionsDB or (ns.GetOptionsDB().showTargetHighlight ~= false)
+		local tEx = UnitExists("target")
+		local fEx = UnitExists("focus")
+		local hasTarget = issecretvalue(tEx) or (tEx == true)
+		local hasFocus = issecretvalue(fEx) or (fEx == true)
+		for frame in pairs(targetHighlightFrames) do
+			UpdateFrameHighlight(frame, enabled, hasTarget, hasFocus)
+		end
+		if ns.RefreshRaidTestDummyHighlights then
+			ns.RefreshRaidTestDummyHighlights(enabled)
+		end
+	end
+
+	function ns.RegisterTargetHighlightFrame(frame)
+		if not frame or targetHighlightFrames[frame] then return end
+		targetHighlightFrames[frame] = true
+		local enabled = not ns.GetOptionsDB or (ns.GetOptionsDB().showTargetHighlight ~= false)
+		local tEx = UnitExists("target")
+		local fEx = UnitExists("focus")
+		local hasTarget = issecretvalue(tEx) or (tEx == true)
+		local hasFocus = issecretvalue(fEx) or (fEx == true)
+		UpdateFrameHighlight(frame, enabled, hasTarget, hasFocus)
+	end
+
+	local hlWatcher = CreateFrame("Frame")
+	hlWatcher:RegisterEvent("PLAYER_TARGET_CHANGED")
+	hlWatcher:RegisterEvent("PLAYER_FOCUS_CHANGED")
+	hlWatcher:RegisterEvent("GROUP_ROSTER_UPDATE")
+	hlWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+	hlWatcher:RegisterEvent("UNIT_PET")
+	hlWatcher:SetScript("OnEvent", ns.UpdateTargetFocusHighlights)
 end
 
 --===================================================--
@@ -2069,6 +2278,39 @@ local function ApplySmoothBars()
 	end
 end
 
+function ns.ApplyCastbarIconVisibility()
+	local show = not ns.GetOptionsDB or (ns.GetOptionsDB().showCastbarIcon ~= false)
+	if oUF and oUF.objects then
+		for _, obj in ipairs(oUF.objects) do
+			if not (ns.IsObjectForbidden and ns.IsObjectForbidden(obj)) and obj.Castbar then
+				local cb = obj.Castbar
+				if cb.IconHolder then
+					cb.IconHolder:SetShown(show)
+				end
+				if cb.UninterruptibleShield then
+					cb.UninterruptibleShield:ClearAllPoints()
+					if show and cb.IconHolder then
+						cb.UninterruptibleShield:SetPoint("CENTER", cb.IconHolder, "BOTTOMRIGHT", 1, -1)
+					else
+						cb.UninterruptibleShield:SetPoint("RIGHT", cb, "LEFT", -3, 0)
+					end
+				end
+			end
+		end
+	end
+end
+
+function ns.ApplyCastbarLatencyVisibility()
+	local showLatency = not ns.GetOptionsDB or (ns.GetOptionsDB().showCastbarLatency ~= false)
+	local p = _G.oUF_player
+	local cb = p and p.Castbar
+	if cb and not (ns.IsObjectForbidden and ns.IsObjectForbidden(cb)) then
+		local active = cb:IsShown() and showLatency
+		if cb.SafeZone then cb.SafeZone:SetShown(active) end
+		if cb.Latency then cb.Latency:SetShown(active) end
+	end
+end
+
 local ApplySavedOptions
 do
 	local function SyncCoreOptions(opts)
@@ -2202,6 +2444,9 @@ do
 		ApplyTestDebuffs()
 		if ns.RefreshAllDispelGlows then ns.RefreshAllDispelGlows() end
 		if ns.RefreshAllCastbarGlows then ns.RefreshAllCastbarGlows() end
+		ns.ApplyCastbarIconVisibility()
+		if ns.ApplyCastbarLatencyVisibility then ns.ApplyCastbarLatencyVisibility() end
+		if ns.UpdateTargetFocusHighlights then ns.UpdateTargetFocusHighlights() end
 		if ns.RefreshManaRegenSpark then ns.RefreshManaRegenSpark() end
 		if testModeActive and ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
 		TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE
@@ -2337,6 +2582,7 @@ ns.ApplyProfilePositions = function()
 end
 
 function ns.ApplyTestCastbars()
+	local showLatency = not ns.GetOptionsDB or (ns.GetOptionsDB().showCastbarLatency ~= false)
 	local castFrames = {
 		"oUF_player", "oUF_target", "oUF_Focus", "oUF_Pet",
 		"oUF_Party1", "oUF_Party2", "oUF_Party3", "oUF_Party4",
@@ -2349,23 +2595,53 @@ function ns.ApplyTestCastbars()
 		if cb then
 			if testModeActive and frame:IsShown() then
 				if not cb:IsShown() or cb._brunTestPreview then
+					local isShieldPreview = (fname == "oUF_Focus")
 					cb:SetMinMaxValues(0, 2.2)
 					cb:SetValue(1.45)
+					local cr, cg, cbl
+					if isShieldPreview then
+						cr, cg, cbl = castShieldColor:GetRGB()
+					else
+						cr, cg, cbl = castNormalColor:GetRGB()
+					end
 					local tex = cb:GetStatusBarTexture()
 					if tex and tex.SetVertexColor then
-						tex:SetVertexColor(1.0, 0.7, 0.0, 1)
+						tex:SetVertexColor(cr, cg, cbl, 1)
 					else
-						cb:SetStatusBarColor(1.0, 0.7, 0.0)
+						cb:SetStatusBarColor(cr, cg, cbl)
 					end
-					if cb.Text then cb.Text:SetText("Sample Cast") end
+					if cb.Text then cb.Text:SetText(isShieldPreview and "Uninterruptible Cast" or "Sample Cast") end
 					if cb.Time then
 						if cb.Time.binding then cb.Time.binding:SetEnabled(false) end
 						cb.Time:SetText("0.8 / 2.2")
 					end
-					if cb.Icon then cb.Icon:SetTexture(136243) end
+					if cb.Icon then cb.Icon:SetTexture(isShieldPreview and 135812 or 136243) end
+					if cb.SafeZone then
+						if cb.isPlayerCastbar and showLatency then
+							cb.SafeZone:ClearAllPoints()
+							cb.SafeZone:SetPoint("TOPRIGHT", cb, "TOPRIGHT", 0, 0)
+							cb.SafeZone:SetPoint("BOTTOMRIGHT", cb, "BOTTOMRIGHT", 0, 0)
+							cb.SafeZone:SetWidth(math.max(12, math.floor(cb:GetWidth() * 0.14)))
+							cb.SafeZone:Show()
+						else
+							cb.SafeZone:Hide()
+						end
+					end
+					if cb.Latency then
+						if cb.isPlayerCastbar and showLatency then
+							cb.Latency:SetText("35ms")
+							cb.Latency:Show()
+						else
+							cb.Latency:Hide()
+						end
+					end
+					if cb.ShieldOverlay then
+						cb.ShieldOverlay:SetAlpha(isShieldPreview and 1 or 0)
+						cb.ShieldOverlay:SetShown(isShieldPreview)
+					end
 					cb._brunTestPreview = true
 					cb:Show()
-					if not cb.isPlayerCastbar and not cb.isFriendlyUnitCastbar and ns.UpdateCastbarInterruptGlow then
+					if not isShieldPreview and not cb.isPlayerCastbar and not cb.isFriendlyUnitCastbar and ns.UpdateCastbarInterruptGlow then
 						ns.UpdateCastbarInterruptGlow(cb, false)
 					elseif ns.StopCastbarInterruptGlow then
 						ns.StopCastbarInterruptGlow(cb)
@@ -2375,6 +2651,12 @@ function ns.ApplyTestCastbars()
 				cb._brunTestPreview = nil
 				if cb.Text then cb.Text:SetText("") end
 				if cb.Time then cb.Time:SetText("") end
+				if cb.SafeZone then cb.SafeZone:Hide() end
+				if cb.Latency then cb.Latency:Hide() end
+				if cb.ShieldOverlay then
+					cb.ShieldOverlay:SetAlpha(0)
+					cb.ShieldOverlay:Hide()
+				end
 				if ns.StopCastbarInterruptGlow then
 					ns.StopCastbarInterruptGlow(cb)
 				end
@@ -2461,6 +2743,7 @@ local function ToggleTestFrames(forceOff)
 	ApplyThreatSettings()
 	ApplyTestDebuffs()
 	if ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
+	if ns.UpdateTargetFocusHighlights then ns.UpdateTargetFocusHighlights() end
 	if ns.RefreshManaRegenSpark then ns.RefreshManaRegenSpark() end
 
 	if ns.UpdateTestBtnState then
@@ -2682,23 +2965,28 @@ local function CreateSwingBars(self)
 end
 
 --===================================================--
--- Mana Regen / 5-Second Rule Spark (MP5 Timer)
+-- Mana Regen (5SR) & Energy Tick Spark
 --===================================================--
 
 do
 	local FSR_DURATION = 5.0
 	local TICK_DURATION = 2.0
 	local MANA_TYPE = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+	local ENERGY_TYPE = (Enum and Enum.PowerType and Enum.PowerType.Energy) or 3
 	local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
 
 	local playerRef
 	local powerSpark, altSpark, watcher
-	local lastMana
+	local lastMana, lastEnergy
 	local fsrStart, fsrEnd = 0, 0
-	local tickStart = 0
+	local tickStart, energyTickStart = 0, 0
 
-	local function IsEnabled()
+	local function IsManaEnabled()
 		return ns.GetOptionsDB and (ns.GetOptionsDB().enableManaRegenSpark == true) or false
+	end
+
+	local function IsEnergyEnabled()
+		return ns.GetOptionsDB and (ns.GetOptionsDB().enableEnergyTickSpark == true) or false
 	end
 
 	local function HideSparks()
@@ -2714,18 +3002,23 @@ do
 	end
 
 	local function GetActiveBarAndSpark()
-		if not playerRef then return nil, nil end
+		if not playerRef then return nil, nil, nil end
 		if testModeActive then
-			return playerRef.Power, powerSpark
+			local mode = IsManaEnabled() and "mana" or (IsEnergyEnabled() and "energy" or nil)
+			return playerRef.Power, powerSpark, mode
 		end
 		local pt = UnitPowerType("player")
-		if not issecretvalue(pt) and pt == MANA_TYPE then
-			return playerRef.Power, powerSpark
+		if not issecretvalue(pt) then
+			if pt == MANA_TYPE and IsManaEnabled() then
+				return playerRef.Power, powerSpark, "mana"
+			elseif pt == ENERGY_TYPE and IsEnergyEnabled() then
+				return playerRef.Power, powerSpark, "energy"
+			end
 		end
-		if playerRef.AdditionalPower and playerRef.AdditionalPower:IsShown() then
-			return playerRef.AdditionalPower, altSpark
+		if playerRef.AdditionalPower and playerRef.AdditionalPower:IsShown() and IsManaEnabled() then
+			return playerRef.AdditionalPower, altSpark, "mana"
 		end
-		return nil, nil
+		return nil, nil, nil
 	end
 
 	local function SpellUsesMana(spellID)
@@ -2749,7 +3042,7 @@ do
 		return false
 	end
 
-	local function RenderPhase(bar, spark, isFSR, progress)
+	local function RenderPhase(bar, spark, kind, progress)
 		local barW = bar:GetWidth() or 0
 		local barH = bar:GetHeight() or 0
 		if barW <= 1 or barH <= 1 then
@@ -2763,8 +3056,10 @@ do
 		end
 		local posX = math.max(0, math.min(barW, barW * progress))
 		spark:SetSize(18, math.max(18, barH * 2.2))
-		if isFSR then
+		if kind == "fsr" then
 			spark:SetVertexColor(1.0, 0.82, 0.35, 0.95)
+		elseif kind == "energy" then
+			spark:SetVertexColor(1.0, 0.90, 0.28, 0.92)
 		else
 			spark:SetVertexColor(0.60, 0.90, 1.0, 0.85)
 		end
@@ -2774,12 +3069,12 @@ do
 	end
 
 	local function OnUpdate()
-		if not IsEnabled() or (not testModeActive and UnitIsDeadOrGhost("player")) then
+		if (not IsManaEnabled() and not IsEnergyEnabled()) or (not testModeActive and UnitIsDeadOrGhost("player")) then
 			StopUpdates()
 			return
 		end
-		local bar, spark = GetActiveBarAndSpark()
-		if not bar or not spark then
+		local bar, spark, mode = GetActiveBarAndSpark()
+		if not bar or not spark or not mode then
 			StopUpdates()
 			return
 		end
@@ -2787,13 +3082,28 @@ do
 
 		if testModeActive then
 			local progress = (now % FSR_DURATION) / FSR_DURATION
-			RenderPhase(bar, spark, true, progress)
+			RenderPhase(bar, spark, mode == "energy" and "energy" or "fsr", progress)
+			return
+		end
+
+		if mode == "energy" then
+			local cur = UnitPower("player", ENERGY_TYPE)
+			local max = UnitPowerMax("player", ENERGY_TYPE)
+			if issecretvalue(cur) or issecretvalue(max) or max <= 0 or (cur >= max and not UnitAffectingCombat("player")) then
+				StopUpdates()
+				return
+			end
+			if energyTickStart <= 0 then
+				energyTickStart = now
+			end
+			local progress = ((now - energyTickStart) % TICK_DURATION) / TICK_DURATION
+			RenderPhase(bar, spark, "energy", progress)
 			return
 		end
 
 		if now < fsrEnd then
 			local progress = (now - fsrStart) / FSR_DURATION
-			RenderPhase(bar, spark, true, progress)
+			RenderPhase(bar, spark, "fsr", progress)
 			return
 		end
 
@@ -2808,7 +3118,7 @@ do
 			tickStart = fsrEnd > 0 and fsrEnd or now
 		end
 		local progress = ((now - tickStart) % TICK_DURATION) / TICK_DURATION
-		RenderPhase(bar, spark, false, progress)
+		RenderPhase(bar, spark, "mana", progress)
 	end
 
 	local function EnsureRunning()
@@ -2819,11 +3129,16 @@ do
 
 	local function Refresh()
 		if not watcher or not powerSpark then return end
-		if not IsEnabled() then
+		if not IsManaEnabled() and not IsEnergyEnabled() then
 			StopUpdates()
 			return
 		end
 		if testModeActive then
+			local _, _, mode = GetActiveBarAndSpark()
+			if not mode then
+				StopUpdates()
+				return
+			end
 			EnsureRunning()
 			OnUpdate()
 			return
@@ -2832,12 +3147,32 @@ do
 			StopUpdates()
 			return
 		end
-		local bar = GetActiveBarAndSpark()
-		if not bar then
+		local bar, _, mode = GetActiveBarAndSpark()
+		if not bar or not mode then
 			StopUpdates()
 			return
 		end
 		local now = GetTime()
+		if mode == "energy" then
+			local cur = UnitPower("player", ENERGY_TYPE)
+			local max = UnitPowerMax("player", ENERGY_TYPE)
+			if issecretvalue(cur) or issecretvalue(max) or max <= 0 then
+				StopUpdates()
+				return
+			end
+			lastEnergy = cur
+			if cur >= max and not UnitAffectingCombat("player") then
+				StopUpdates()
+				return
+			end
+			if energyTickStart <= 0 then
+				energyTickStart = now
+			end
+			EnsureRunning()
+			OnUpdate()
+			return
+		end
+
 		local cur = UnitPower("player", MANA_TYPE)
 		local max = UnitPowerMax("player", MANA_TYPE)
 		if not issecretvalue(cur) and not issecretvalue(max) then
@@ -2877,27 +3212,53 @@ do
 		watcher:RegisterEvent("PLAYER_DEAD")
 		watcher:RegisterEvent("PLAYER_ALIVE")
 		watcher:RegisterEvent("PLAYER_UNGHOST")
+		watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
+		watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
 		watcher:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 		watcher:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
 		watcher:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
 		watcher:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 
 		watcher:SetScript("OnEvent", function(_, event, _, arg2, arg3)
-			if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" or event == "UNIT_DISPLAYPOWER" then
-				local cur = UnitPower("player", MANA_TYPE)
-				if not issecretvalue(cur) then
-					lastMana = cur
-				else
-					lastMana = nil
-				end
+			if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" or event == "UNIT_DISPLAYPOWER" or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+				local curMana = UnitPower("player", MANA_TYPE)
+				lastMana = (not issecretvalue(curMana)) and curMana or nil
+				local curEnergy = UnitPower("player", ENERGY_TYPE)
+				lastEnergy = (not issecretvalue(curEnergy)) and curEnergy or nil
 				Refresh()
 				return
 			end
 
-			if not IsEnabled() or testModeActive then return end
+			if testModeActive then return end
 
 			if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
-				if arg2 and arg2 ~= "MANA" then return end
+				local pt = UnitPowerType("player")
+				local isEnergyEvt = (arg2 == "ENERGY") or (not arg2 and not issecretvalue(pt) and pt == ENERGY_TYPE)
+				local isManaEvt = (arg2 == "MANA") or (not arg2 and (issecretvalue(pt) or pt ~= ENERGY_TYPE))
+
+				if isEnergyEvt and IsEnergyEnabled() then
+					local cur = UnitPower("player", ENERGY_TYPE)
+					local max = UnitPowerMax("player", ENERGY_TYPE)
+					if issecretvalue(cur) or issecretvalue(max) then return end
+					local now = GetTime()
+					if lastEnergy ~= nil and cur > lastEnergy then
+						energyTickStart = now
+					end
+					lastEnergy = cur
+					local _, _, mode = GetActiveBarAndSpark()
+					if mode == "energy" then
+						if max > 0 and (cur < max or UnitAffectingCombat("player")) then
+							if energyTickStart <= 0 then energyTickStart = now end
+							EnsureRunning()
+							OnUpdate()
+						else
+							StopUpdates()
+						end
+					end
+					if arg2 == "ENERGY" then return end
+				end
+
+				if not isManaEvt or not IsManaEnabled() then return end
 				local cur = UnitPower("player", MANA_TYPE)
 				local max = UnitPowerMax("player", MANA_TYPE)
 				if issecretvalue(cur) or issecretvalue(max) then return end
@@ -2928,7 +3289,7 @@ do
 				return
 			end
 
-			if event == "UNIT_SPELLCAST_SUCCEEDED" then
+			if event == "UNIT_SPELLCAST_SUCCEEDED" and IsManaEnabled() then
 				local cur = UnitPower("player", MANA_TYPE)
 				if not issecretvalue(cur) and lastMana ~= nil then
 					return
@@ -2982,26 +3343,108 @@ local function CreatePortrait(self, side)
 	else
 		portrait = CreateFrame("PlayerModel", nil, holder)
 		portrait:SetAllPoints(holder)
-		portrait.PostUpdate = function(element)
-			if element.SetModelAlpha and self.GetAlpha then
-				local alpha = self:GetAlpha()
-				if not issecretvalue(alpha) then
-					element:SetModelAlpha(alpha)
-				end
-			end
-		end
 		hooksecurefunc(self, "SetAlpha", function(_, alpha)
+			if portrait._brunInFallback then return end
 			if portrait.SetModelAlpha and not issecretvalue(alpha) then
 				portrait:SetModelAlpha(alpha)
 			end
 		end)
 	end
 
+	local fallbackFrame = CreateFrame("Frame", nil, holder)
+	fallbackFrame:SetAllPoints(holder)
+	fallbackFrame:EnableMouse(false)
+	fallbackFrame:SetFrameLevel((portrait.GetFrameLevel and portrait:GetFrameLevel() or holder:GetFrameLevel()) + 1)
+	fallbackFrame:Hide()
+
+	local fallbackBg = fallbackFrame:CreateTexture(nil, "BACKGROUND")
+	fallbackBg:SetAllPoints()
+	fallbackBg:SetColorTexture(0.08, 0.08, 0.1, 0.95)
+
+	local fallbackIcon = fallbackFrame:CreateTexture(nil, "ARTWORK")
+	fallbackIcon:SetPoint("TOPLEFT", 1, -1)
+	fallbackIcon:SetPoint("BOTTOMRIGHT", -1, 1)
+
+	local function UpdatePortraitFallback(element, unit)
+		unit = unit or self.unit or (self.GetAttribute and self:GetAttribute("unit")) or self.__unit
+		local existsRaw = unit and UnitExists(unit)
+		local exists = not issecretvalue(existsRaw) and (existsRaw == true)
+		local connRaw = exists and UnitIsConnected(unit)
+		local connected = not issecretvalue(connRaw) and (connRaw == true)
+		local visRaw = connected and UnitIsVisible(unit)
+		local visible = not issecretvalue(visRaw) and (visRaw == true)
+		element._brunWasVisible = visible
+
+		if not visible then
+			element._brunInFallback = true
+			if not use2DPortraits then
+				if element.ClearModel then element:ClearModel() end
+				if element.SetAlpha then element:SetAlpha(0) end
+				if element.SetModelAlpha then element:SetModelAlpha(0) end
+			end
+			local classToken = unit and ((UnitClassBase and UnitClassBase(unit)) or select(2, UnitClass(unit)))
+			local coords = (classToken and not issecretvalue(classToken) and CLASS_ICON_TCOORDS) and CLASS_ICON_TCOORDS[classToken] or nil
+			if coords then
+				fallbackIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+				fallbackIcon:SetTexCoord(coords[1] + 0.02, coords[2] - 0.02, coords[3] + 0.02, coords[4] - 0.02)
+			else
+				fallbackIcon:SetTexture(134400)
+				fallbackIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			end
+			if exists and not connected then
+				fallbackIcon:SetDesaturated(true)
+				fallbackIcon:SetVertexColor(0.6, 0.6, 0.6, 0.85)
+			else
+				fallbackIcon:SetDesaturated(false)
+				fallbackIcon:SetVertexColor(1, 1, 1, 1)
+			end
+			fallbackFrame:Show()
+		else
+			local wasFallback = element._brunInFallback
+			element._brunInFallback = nil
+			fallbackFrame:Hide()
+			if not use2DPortraits then
+				if element.SetAlpha then element:SetAlpha(1) end
+				if wasFallback and unit then
+					if element.SetCamDistanceScale then element:SetCamDistanceScale(1) end
+					if element.SetPortraitZoom then element:SetPortraitZoom(1) end
+					if element.SetPosition then element:SetPosition(0, 0, 0) end
+					if element.SetUnit then element:SetUnit(unit) end
+				end
+				if element.SetModelAlpha and self.GetAlpha then
+					local alpha = self:GetAlpha()
+					if not issecretvalue(alpha) then
+						element:SetModelAlpha(alpha)
+					end
+				end
+			end
+		end
+	end
+
+	portrait.PostUpdate = UpdatePortraitFallback
+
+	if self.Range then
+		local prevRangePost = self.Range.PostUpdate
+		self.Range.PostUpdate = function(rangeElem, object, inRange, isEligible)
+			if prevRangePost then
+				prevRangePost(rangeElem, object, inRange, isEligible)
+			end
+			local u = object and (object.unit or (object.GetAttribute and object:GetAttribute("unit")) or object.__unit)
+			if u and object.Portrait then
+				local visRaw = UnitIsConnected(u) and UnitIsVisible(u)
+				local visNow = not issecretvalue(visRaw) and (visRaw == true)
+				if visNow ~= object.Portrait._brunWasVisible and object.Portrait.ForceUpdate then
+					object.Portrait:ForceUpdate()
+				end
+			end
+		end
+	end
+
 	self.PortraitSide = side
 	self.PortraitHolder = holder
 	self.Portrait = portrait
 
-	local topLevel = (portrait.GetFrameLevel and portrait:GetFrameLevel() or holder:GetFrameLevel()) + 2
+	local topLevel = fallbackFrame:GetFrameLevel() + 2
 	if self.BadgeOverlay then
 		self.BadgeOverlay:SetFrameLevel(math.max(self.BadgeOverlay:GetFrameLevel(), topLevel))
 	end
@@ -3028,6 +3471,7 @@ end
 
 local UnitSpecific = {
 	player = function(self)
+		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self, "player") end
 		local hp, pp = self.Health, self.Power
 		self.fade = enableFader
 		CreateCostPrediction(pp, width)
@@ -3364,6 +3808,7 @@ local UnitSpecific = {
 	end,
 
 	target = function(self)
+		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self, "target") end
 		local hp, pp = self.Health, self.Power
 
 		local function UpdateTargetBottomOffsets()
@@ -3542,6 +3987,7 @@ local UnitSpecific = {
 
 	party = function(self)
 		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self) end
+		if ns.RegisterTargetHighlightFrame then ns.RegisterTargetHighlightFrame(self) end
 		local hp = self.Health
 		local debuffPos = ns.GetPartyDebuffPosition and ns.GetPartyDebuffPosition() or "right"
 		local showPartyCast = (ns.GetOptionsDB().partyCastBar == true)
@@ -3563,22 +4009,23 @@ local UnitSpecific = {
 			self.PartyDebuffs = debuffs
 		end
 
-		local lfdrole = hp:CreateTexture(nil, "OVERLAY")
+		local badgeParent = self.BadgeOverlay or hp
+		local lfdrole = badgeParent:CreateTexture(nil, "OVERLAY", nil, 6)
 		lfdrole:SetSize(14, 14)
 		lfdrole:SetPoint("CENTER", self, "BOTTOMRIGHT", 1, 2)
 		self.GroupRoleIndicator = lfdrole
 
-		local readycheck = hp:CreateTexture(nil, "OVERLAY")
+		local readycheck = badgeParent:CreateTexture(nil, "OVERLAY", nil, 6)
 		readycheck:SetSize(18, 18)
 		readycheck:SetPoint("CENTER")
 		self.ReadyCheckIndicator = readycheck
 
-		local resurrect = hp:CreateTexture(nil, "OVERLAY")
+		local resurrect = badgeParent:CreateTexture(nil, "OVERLAY", nil, 6)
 		resurrect:SetSize(20, 20)
 		resurrect:SetPoint("CENTER")
 		self.ResurrectIndicator = resurrect
 
-		local summon = hp:CreateTexture(nil, "OVERLAY")
+		local summon = badgeParent:CreateTexture(nil, "OVERLAY", nil, 6)
 		summon:SetSize(22, 22)
 		summon:SetPoint("CENTER")
 		self.SummonIndicator = summon
@@ -3595,9 +4042,11 @@ local UnitSpecific = {
 
 	partypet = function(self)
 		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self) end
+		if ns.RegisterTargetHighlightFrame then ns.RegisterTargetHighlightFrame(self) end
 	end,
 
 	focus = function(self)
+		if ns.RegisterClickCastFrame then ns.RegisterClickCastFrame(self, "focus") end
 		if layout.focusCastBar then
 			CreateCastbar(self, self.Power, -2, false)
 		end
@@ -3788,38 +4237,38 @@ local function Shared(self, unit, isSingle)
 		end
 	end
 
+	local isSmall = isPartySubUnit or isTargetTarget
+	local badgeOverlay = CreateFrame("Frame", nil, self)
+	badgeOverlay:SetAllPoints(self)
+	badgeOverlay:SetFrameLevel(hp:GetFrameLevel() + 6)
+	self.BadgeOverlay = badgeOverlay
+
 	if unit == "player" or unit == "target" or unit == "party" then
-		local leader = hp:CreateTexture(nil, "OVERLAY")
+		local leader = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		leader:SetSize(14, 14)
 		leader:SetPoint("CENTER", hp, "TOP", 0, 1)
 		self.LeaderIndicator = leader
 
-		local masterlooter = hp:CreateTexture(nil, "OVERLAY")
+		local masterlooter = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		masterlooter:SetSize(14, 14)
 		masterlooter:SetPoint("CENTER", hp, "TOP", 14, 1)
 		self.MasterLooterIndicator = masterlooter
 
-		local assistant = hp:CreateTexture(nil, "OVERLAY")
+		local assistant = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		assistant:SetSize(14, 14)
 		assistant:SetPoint("CENTER", hp, "TOP", 0, 1)
 		self.AssistantIndicator = assistant
 
-		local raidrole = hp:CreateTexture(nil, "OVERLAY")
+		local raidrole = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		raidrole:SetSize(14, 14)
 		raidrole:SetPoint("CENTER", hp, "TOP", -28, 1)
 		self.RaidRoleIndicator = raidrole
 	end
 
-	local ricon = hp:CreateTexture(nil, "OVERLAY")
+	local ricon = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 	ricon:SetSize(14, 14)
 	ricon:SetPoint("CENTER", hp, "TOP", -14, 1)
 	self.RaidTargetIndicator = ricon
-
-	local isSmall = isPartySubUnit or isTargetTarget
-	local badgeOverlay = CreateFrame("Frame", nil, self)
-	badgeOverlay:SetAllPoints(self)
-	badgeOverlay:SetFrameLevel(hp:GetFrameLevel() + 3)
-	self.BadgeOverlay = badgeOverlay
 
 	local pvp = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
 	if isSmall then
@@ -3844,7 +4293,7 @@ local function Shared(self, unit, isSingle)
 	end
 
 	if unit == "party" or unit == "target" or unit == "focus" then
-		local phase = CreateFrame("Frame", nil, hp)
+		local phase = CreateFrame("Frame", nil, badgeOverlay)
 		phase:SetSize(16, 16)
 		phase:SetPoint("CENTER", hp, "TOP", 28, 1)
 		phase:EnableMouse(true)
