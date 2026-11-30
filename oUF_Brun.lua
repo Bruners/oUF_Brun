@@ -1507,12 +1507,17 @@ local function UpdateClassificationIndicator(self, _, unit)
 	end
 
 	local ok, isPVP = pcall(UnitIsPVP, unit)
-	local hasPvP = ok and not issecretvalue(isPVP) and isPVP
+	local okFFA, isFFA = UnitIsPVPFreeForAll and pcall(UnitIsPVPFreeForAll, unit)
+	local okFac, faction = UnitFactionGroup and pcall(UnitFactionGroup, unit)
+	local hasFactionCrest = ok and not issecretvalue(isPVP) and isPVP
+		and okFac and not issecretvalue(faction) and (faction == "Horde" or faction == "Alliance")
+	local hasPvP = hasFactionCrest or (okFFA and not issecretvalue(isFFA) and isFFA)
+	local anchor = (self.PortraitSide == "RIGHT" and self.PortraitHolder) or self
 	element:ClearAllPoints()
-	if element.isSmall then
-		element:SetPoint("CENTER", self.Health, "TOPRIGHT", 1, hasPvP and -12 or -2)
+	if hasPvP then
+		element:SetPoint("CENTER", anchor, "BOTTOMRIGHT", 1, element.isSmall and 0 or 2)
 	else
-		element:SetPoint("CENTER", self.Health, "TOPRIGHT", 1, hasPvP and -20 or -6)
+		element:SetPoint("CENTER", anchor, "TOPRIGHT", 1, element.isSmall and -2 or -6)
 	end
 	element:Show()
 end
@@ -2719,8 +2724,20 @@ local function CreatePortrait(self, side)
 		end)
 	end
 
+	self.PortraitSide = side
 	self.PortraitHolder = holder
 	self.Portrait = portrait
+
+	if side == "RIGHT" then
+		local topLevel = (portrait.GetFrameLevel and portrait:GetFrameLevel() or holder:GetFrameLevel()) + 2
+		if self.BadgeOverlay then
+			self.BadgeOverlay:SetFrameLevel(math.max(self.BadgeOverlay:GetFrameLevel(), topLevel))
+		end
+		if self.PvPIndicator then
+			self.PvPIndicator:ClearAllPoints()
+			self.PvPIndicator:SetPoint("TOPLEFT", holder, "TOPRIGHT", -8, 3)
+		end
+	end
 end
 
 --===================================================--
@@ -3513,26 +3530,31 @@ local function Shared(self, unit, isSingle)
 	ricon:SetPoint("CENTER", hp, "TOP", -14, 1)
 	self.RaidTargetIndicator = ricon
 
-	local pvp = hp:CreateTexture(nil, "OVERLAY")
-	if isPartySubUnit then
+	local isSmall = isPartySubUnit or isTargetTarget
+	local badgeOverlay = CreateFrame("Frame", nil, self)
+	badgeOverlay:SetAllPoints(self)
+	badgeOverlay:SetFrameLevel(hp:GetFrameLevel() + 3)
+	self.BadgeOverlay = badgeOverlay
+
+	local pvp = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 7)
+	if isSmall then
 		pvp:SetSize(18, 18)
-		pvp:SetPoint("TOPLEFT", hp, "TOPRIGHT", -5, 2)
+		pvp:SetPoint("TOPLEFT", self, "TOPRIGHT", -5, 2)
 	else
 		pvp:SetSize(30, 30)
-		pvp:SetPoint("TOPLEFT", hp, "TOPRIGHT", -8, 3)
+		pvp:SetPoint("TOPLEFT", self, "TOPRIGHT", -8, 3)
 	end
 	self.PvPIndicator = pvp
 
 	if unit ~= "player" and unit ~= "pet" and unit ~= "party" then
-		local classification = hp:CreateTexture(nil, "OVERLAY")
-		local isSmall = isPartySubUnit or isTargetTarget
+		local classification = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		classification:SetSize(isSmall and 14 or 20, isSmall and 14 or 20)
 		classification.isSmall = isSmall
 		self.ClassificationIndicator = classification
 
-		local quest = hp:CreateTexture(nil, "OVERLAY")
+		local quest = badgeOverlay:CreateTexture(nil, "OVERLAY", nil, 6)
 		quest:SetSize(isSmall and 14 or 18, isSmall and 14 or 18)
-		quest:SetPoint("CENTER", hp, "TOPLEFT", 0, 0)
+		quest:SetPoint("CENTER", self, "TOPLEFT", 0, 0)
 		self.QuestIndicator = quest
 	end
 
