@@ -477,12 +477,14 @@ end
 -- LibSharedMedia-3.0 Integration & Live Media Engine
 --===================================================--
 
-local DEFAULT_TEXTURE = "Interface\\Addons\\oUF_Brun\\textures\\Statusbar"
-local DEFAULT_FONT = "Interface\\Addons\\oUF_Brun\\textures\\Font.ttf"
+local DEFAULT_TEXTURE = "Interface\\AddOns\\oUF_Brun\\textures\\Statusbar.tga"
+local DEFAULT_FONT = "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf"
+ns.DEFAULT_TEXTURE = DEFAULT_TEXTURE
+ns.DEFAULT_FONT = DEFAULT_FONT
 
 LSM:Register("statusbar", "oUF_Brun", DEFAULT_TEXTURE)
 LSM:Register("font", "oUF_Brun", DEFAULT_FONT)
-LSM:Register("border", "oUF_Brun", "Interface\\Addons\\oUF_Brun\\textures\\border")
+LSM:Register("border", "oUF_Brun", "Interface\\AddOns\\oUF_Brun\\textures\\border.tga")
 LSM.RegisterCallback(ns, "LibSharedMedia_Registered", function(_, mediatype, key)
 	if mediatype == "statusbar" or mediatype == "font" then
 		local opts = ns.GetOptionsDB()

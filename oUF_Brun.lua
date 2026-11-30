@@ -72,12 +72,12 @@ ns.shortRaceNames = shortRaceNames
 local FONT_SIZE = 14					-- Largest font on frames (most frames)
 local SMALL_FONT_SIZE = 12				-- Smallest font on frames (target's target)
 
-local FONT = ns.GetFontPath and ns.GetFontPath() or "Interface\\Addons\\oUF_Brun\\textures\\Font.ttf"
-local TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or "Interface\\Addons\\oUF_Brun\\textures\\Statusbar"
-local BORDER_TEXTURE = "Interface\\Addons\\oUF_Brun\\textures\\border"
-local GLOSS_TEXTURE = "Interface\\Addons\\oUF_Brun\\textures\\gloss"
+local FONT = ns.GetFontPath and ns.GetFontPath() or ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf"
+local TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or ns.DEFAULT_TEXTURE or "Interface\\AddOns\\oUF_Brun\\textures\\Statusbar.tga"
+local BORDER_TEXTURE = "Interface\\AddOns\\oUF_Brun\\textures\\border.tga"
+local GLOSS_TEXTURE = "Interface\\AddOns\\oUF_Brun\\textures\\gloss.tga"
 local HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
-local COMBO = "Interface\\Addons\\oUF_Brun\\textures\\pb4combo"
+local COMBO = "Interface\\AddOns\\oUF_Brun\\textures\\pb4combo.tga"
 
 local height, width = 35, 252			-- Default frame height and width used by several frames.
 
@@ -372,7 +372,7 @@ local function UpdateTargetComboPoints(self, event, _, powerType)
 
 		if GetUnitChargedPowerPoints then
 			local charged = GetUnitChargedPowerPoints(unit)
-			if type(charged) == "table" then
+			if not issecretvalue(charged) and type(charged) == "table" then
 				for _, chargedIndex in ipairs(charged) do
 					if chargedIndex and not issecretvalue(chargedIndex) and bars[chargedIndex] and bars[chargedIndex].ChargeOverlay then
 						bars[chargedIndex].ChargeOverlay:Show()
@@ -416,7 +416,7 @@ local function StyleAuraButton(element, button, options)
 				if region and region.IsObjectType and region:IsObjectType("FontString") then
 					local sz = math.max(7, timerSize + fontOffset)
 					if not region:SetFont(FONT, sz, fontFlags) then
-						region:SetFont("Interface\\Addons\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
+						region:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 					end
 					if ns.TrackFontString then ns.TrackFontString(region, timerSize) end
 				end
@@ -429,7 +429,7 @@ local function StyleAuraButton(element, button, options)
 		button.Time:SetShadowColor(0, 0, 0, 1)
 		local sz = math.max(7, timerSize + fontOffset)
 		if not button.Time:SetFont(FONT, sz, fontFlags) then
-			button.Time:SetFont("Interface\\Addons\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
+			button.Time:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 		end
 		if ns.TrackFontString then ns.TrackFontString(button.Time, timerSize) end
 		button.Time:ClearAllPoints()
@@ -445,7 +445,7 @@ local function StyleAuraButton(element, button, options)
 		button.Count:SetShadowColor(0, 0, 0, 1)
 		local sz = math.max(7, countSize + fontOffset)
 		if not button.Count:SetFont(FONT, sz, fontFlags) then
-			button.Count:SetFont("Interface\\Addons\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
+			button.Count:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 		end
 		if ns.TrackFontString then ns.TrackFontString(button.Count, countSize) end
 		button.Count:ClearAllPoints()
@@ -756,7 +756,7 @@ local function RenderTestDebuffIcons(container, count, opts)
 		else
 			local tSz = math.max(7, timerBase + fontOffset)
 			if not btn.Time:SetFont(fontPath, tSz, fontFlags) then
-				btn.Time:SetFont("Interface\\Addons\\oUF_Brun\\textures\\Font.ttf", tSz, fontFlags)
+				btn.Time:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", tSz, fontFlags)
 			end
 			btn.Time:SetText(sample.timerText)
 			if highlightExpiringAuras then
@@ -775,7 +775,7 @@ local function RenderTestDebuffIcons(container, count, opts)
 			if sample.stacks then
 				local cSz = math.max(7, countBase + fontOffset)
 				if not btn.Count:SetFont(fontPath, cSz, fontFlags) then
-					btn.Count:SetFont("Interface\\Addons\\oUF_Brun\\textures\\Font.ttf", cSz, fontFlags)
+					btn.Count:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", cSz, fontFlags)
 				end
 				btn.Count:SetText(sample.stacks)
 				btn.Count:Show()
@@ -933,7 +933,7 @@ local function PostCastInterrupted(element, _, _, interruptedBy)
 	if not interruptedBy or not UnitNameFromGUID then return end
 
 	local ok, name = pcall(UnitNameFromGUID, interruptedBy)
-	if not ok or not name then return end
+	if not ok or name == nil then return end
 
 	if UnitClassFromGUID then
 		local okClass, _, class = pcall(UnitClassFromGUID, interruptedBy)
@@ -1426,7 +1426,7 @@ local function UpdateTargetThreat(watcher)
 	end
 
 	local isTanking, status, threatPct, rawThreatPct = UnitDetailedThreatSituation("player", "target")
-	if status == nil or issecretvalue(status) or issecretvalue(threatPct) or issecretvalue(rawThreatPct) then
+	if status == nil or issecretvalue(isTanking) or issecretvalue(status) or issecretvalue(threatPct) or issecretvalue(rawThreatPct) then
 		threatBar:Hide()
 		return
 	end
@@ -1585,7 +1585,7 @@ do
 		if C_Secrets and C_Secrets.ShouldUnitSpellCastingBeSecret and C_Secrets.ShouldUnitSpellCastingBeSecret("player") then
 			return true
 		end
-		if UnitCastingInfo("player") or UnitChannelInfo("player") then return true end
+		if UnitCastingInfo("player") ~= nil or UnitChannelInfo("player") ~= nil then return true end
 		return false
 	end
 

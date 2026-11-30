@@ -8,7 +8,7 @@ local oUF = ns.oUF or _G.oUF
 assert(oUF, "oUF_Brun requires oUF to be loaded.")
 
 local issecretvalue = _G.issecretvalue or function() return false end
-local isForever = (WOW_PROJECT_ID == WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)
+local isForever = (WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == _G.WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)
 local UnitHealth, UnitHealthMax = _G.UnitHealth, _G.UnitHealthMax
 local UnitPower, UnitPowerMax = _G.UnitPower, _G.UnitPowerMax
 local UnitExists, UnitIsFriend, UnitCanAttack = _G.UnitExists, _G.UnitIsFriend, _G.UnitCanAttack
@@ -56,7 +56,7 @@ local function utf8sub(str, maxChars, dots)
 end
 
 local function siValue(val)
-	if not val then return 0 end
+	if val == nil then return 0 end
 	if AbbreviateNumbers and NumberAbbrConfig then
 		return AbbreviateNumbers(val, NumberAbbrConfig)
 	end
@@ -103,7 +103,7 @@ RegisterTag("brunhp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION", function(u)
 end)
 
 RegisterTag("brunhppp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_POWER_UPDATE", function(u)
-	return format("%s | %s", siValue(UnitPower(u) or 0), siValue(UnitHealth(u) or 0))
+	return format("%s | %s", siValue(UnitPower(u)), siValue(UnitHealth(u)))
 end)
 
 RegisterTag("brunminushp", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION", function(u)

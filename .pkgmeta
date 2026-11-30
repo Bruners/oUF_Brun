@@ -25,6 +25,7 @@ ignore:
   - .github
   - .gitattributes
   - .gitignore
+  - AGENTS.md
   - CHANGELOG.md
   - images
   - README.md
