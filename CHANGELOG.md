@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.2.2
+
+### Fixed
+- **Forbidden Aura Widget Guard (`ApplyMedia`)**: Fixed `Attempt to access forbidden object` (`SetFont`) errors on protected oUF aura `FontString`s during live media updates, and hardened tracked statusbar, texture, health bar, dispel glow, castbar glow, and backdrop loops with `IsForbidden` + `pcall`.
+- **Compact Raid Buff Timers**: Filtered `RaidHoTs` to `HELPFUL|PLAYER|RAID_IN_COMBAT` (excluding long out-of-combat buffs) and disabled overflowing duration/stack text on compact `RaidHoTs` and `RaidDebuffs` icons while keeping radial cooldown swipes.
+- **Target Portrait PvP & Elite/Rare Badges**: Moved `PvPIndicator` and `ClassificationIndicator` onto a shared `BadgeOverlay` above Health, Power, and right-side portraits so Target badges no longer clip behind 3D portraits; stacked Rare/Elite cleanly at `BOTTOMRIGHT` when a faction or FFA PvP crest is shown; and applied compact badge sizing to `ToT` / `ToToT`.
+- **Secret-Value & Media Path Hardening**: Added secret-value guards for `UnitDetailedThreatSituation` (`isTanking`), `GetUnitChargedPowerPoints`, `UnitNameFromGUID`, `ShouldFrameShow`, `siValue`/`brunhppp`, and `WOW_PROJECT_ID` detection; fixed case-sensitive `Interface\AddOns\...` paths with `.tga` extensions; converted `textures/pb4combo.tga` to uncompressed TGA (type 2); and used `Enum.SpellBookSpellBank.Player` in click-cast spellbook lookups.
+
 ## v2.2.1
 
 ### Fixed
