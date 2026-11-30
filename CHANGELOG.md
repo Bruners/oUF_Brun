@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.3.0
+
+### Added
+- **Mana Regen (5SR) & Energy Tick Sparks (`/brun` → Unit Frames)**: Added feathered 5-Second Rule (`5s`) and `2.0s` Mana/Energy tick sparks with live toggles and `/brun test` preview animations.
+- **Click-Cast Macros, Combo Modifiers & Scope Expansion (`/brun` → Click-Cast)**: Added `Custom Macro...` script bindings, Blizzard-canonical combo modifiers (`Ctrl+Shift`, `Alt+Shift`, `Alt+Ctrl`), automatic conflict disabling with red duplicate highlighting, and optional live scope toggles for **Player**, **Target**, and **Focus** frames.
+- **Castbar Spell Icons, Latency SafeZone & Uninterruptible Shield (`/brun` → Auras & Casts)**: Added framed `14×14` castbar **Spell Icons** (`showCastbarIcon`), live-toggleable Player **Latency** `SafeZone` + `ms` readout (`showCastbarLatency`, layered cleanly above cast fill), and secret-value safe **Uninterruptible Cast Shield** + silver border cues (`ShieldOverlay`), all previewed in `/brun test`.
+- **Target & Focus Highlight Borders (`/brun` → Party)**: Added optional crisp white (`Target`) and warm gold (`Focus`) inner highlight borders across Party, Party Pets, and Raid frames (`showTargetHighlight`, secret-value safe via `SetAlphaFromBoolean`) with `/brun test` preview.
+- **Out-of-Range / Offline Portrait Fallback**: Added automatic 2D Class Icon fallback inside `PortraitHolder` (desaturated when offline) whenever a unit portrait is out of visible range or disconnected, restoring the 3D model automatically on return.
+
+### Fixed
+- **Click-Cast Target & Unit Menu Routing**: Routed `target` and `menu` modified click bindings through child `SecureActionButtonTemplate` proxies (`useOnKeyDown = false`, `RegisterForClicks("AnyUp")`, `useparent-*`) so modified Target and Unit Menu clicks are no longer dropped by Blizzard's `SecureUnitButton_OnClick` `C_ClickBindings` check on Retail & Forever.
+- **Portrait & Frame Badge Z-Order**: Anchored Player `CombatIndicator` and `RestingIndicator` to the outer `BOTTOMLEFT` of left-side `PortraitHolder` on `BadgeOverlay`, and moved top-edge unit badges (`LeaderIndicator`, `MasterLooterIndicator`, `AssistantIndicator`, `RaidRoleIndicator`, `RaidTargetIndicator`, `PhaseIndicator`) plus Party/Raid `GroupRoleIndicator`, `ReadyCheckIndicator`, `ResurrectIndicator`, and `SummonIndicator` onto `BadgeOverlay` above Health, Power, highlight borders, and party buff rows.
+
 ## v2.2.2
 
 ### Fixed
