@@ -350,6 +350,8 @@ do
 		menuCombo = "Right (Default)",
 		targetCombo = "Left (Default)",
 		menuAutoFallback = false,
+		duplicateCount = 0,
+		duplicateIndices = {},
 	}
 
 	local function IsClickCastEnabled()
@@ -379,6 +381,8 @@ do
 				menuCombo = "Right (Default)",
 				targetCombo = "Left (Default)",
 				menuAutoFallback = false,
+				duplicateCount = 0,
+				duplicateIndices = {},
 			}
 			return nil
 		end
@@ -386,17 +390,22 @@ do
 		local bindings = ns.GetClickCastBindings()
 		local plan = {}
 		local seenCombo = {}
+		local duplicateIndices = {}
+		local duplicateCount = 0
 		local enabledCount = 0
 		local menuCombo = nil
 		local targetCombo = nil
 		local menuAutoFallback = false
 
-		for _, entry in ipairs(bindings) do
+		for idx, entry in ipairs(bindings) do
 			if type(entry) == "table" and entry.enabled ~= false then
 				local mod = VALID_MODS[entry.mod] and entry.mod or ""
 				local button = VALID_BUTTONS[entry.button] and entry.button or "1"
 				local combo = mod .. button
-				if not seenCombo[combo] then
+				if seenCombo[combo] then
+					duplicateIndices[idx] = true
+					duplicateCount = duplicateCount + 1
+				else
 					local act = entry.action or "spell"
 					if act == "spell" then
 						local spellName = type(entry.spell) == "string" and entry.spell:match("^%s*(.-)%s*$") or ""
@@ -407,17 +416,24 @@ do
 							enabledCount = enabledCount + 1
 						end
 					elseif act == "menu" then
-						plan[mod .. "type" .. button] = "__MENU__"
+						-- Route through a child SecureActionButton proxy so Retail/Forever C_ClickBindings does not drop modified menu clicks.
+						plan[mod .. "type" .. button] = "click"
+						plan[mod .. "clickbutton" .. button] = "__MENU_PROXY__"
 						seenCombo[combo] = true
 						enabledCount = enabledCount + 1
 						if not menuCombo then menuCombo = FormatComboLabel(mod, button) end
-					elseif act == "target" or act == "focus" or act == "assist" then
+					elseif act == "target" then
+						plan[mod .. "type" .. button] = "click"
+						plan[mod .. "clickbutton" .. button] = "__TARGET_PROXY__"
+						seenCombo[combo] = true
+						enabledCount = enabledCount + 1
+						if not targetCombo then
+							targetCombo = FormatComboLabel(mod, button)
+						end
+					elseif act == "focus" or act == "assist" then
 						plan[mod .. "type" .. button] = act
 						seenCombo[combo] = true
 						enabledCount = enabledCount + 1
-						if act == "target" and not targetCombo then
-							targetCombo = FormatComboLabel(mod, button)
-						end
 					end
 				end
 			end
@@ -430,7 +446,8 @@ do
 			else
 				for _, fbMod in ipairs(FALLBACK_MODS) do
 					if not seenCombo[fbMod .. "2"] then
-						plan[fbMod .. "type2"] = "__MENU__"
+						plan[fbMod .. "type2"] = "click"
+						plan[fbMod .. "clickbutton2"] = "__MENU_PROXY__"
 						seenCombo[fbMod .. "2"] = true
 						menuCombo = FormatComboLabel(fbMod, "2") .. " (Auto)"
 						menuAutoFallback = true
@@ -446,7 +463,8 @@ do
 			else
 				for _, fbMod in ipairs(FALLBACK_MODS) do
 					if not seenCombo[fbMod .. "1"] then
-						plan[fbMod .. "type1"] = "target"
+						plan[fbMod .. "type1"] = "click"
+						plan[fbMod .. "clickbutton1"] = "__TARGET_PROXY__"
 						seenCombo[fbMod .. "1"] = true
 						targetCombo = FormatComboLabel(fbMod, "1") .. " (Auto)"
 						break
@@ -460,6 +478,8 @@ do
 			menuCombo = menuCombo or "Unbound",
 			targetCombo = targetCombo or "Unbound",
 			menuAutoFallback = menuAutoFallback,
+			duplicateCount = duplicateCount,
+			duplicateIndices = duplicateIndices,
 		}
 
 		if not next(plan) then return nil end
@@ -468,6 +488,26 @@ do
 
 	ns.GetClickCastSummary = function()
 		return lastSummary
+	end
+
+	local function EnsureActionProxy(frame, fieldKey, actionType)
+		local proxy = frame[fieldKey]
+		if not proxy then
+			proxy = CreateFrame("Button", nil, frame, "SecureActionButtonTemplate")
+			proxy:SetAllPoints(frame)
+			proxy:EnableMouse(false)
+			proxy:RegisterForClicks("AnyUp")
+			proxy:SetAttribute("useOnKeyDown", false)
+			proxy:SetAttribute("useparent-unit", true)
+			proxy:SetAttribute("useparent-unitsuffix", true)
+			proxy:SetAttribute("useparent-toggleForVehicle", true)
+			proxy:SetAttribute("useparent-menu-function", true)
+			frame[fieldKey] = proxy
+		end
+		if proxy:GetAttribute("*type*") ~= actionType then
+			proxy:SetAttribute("*type*", actionType)
+		end
+		return proxy
 	end
 
 	local function ApplyClickCastToFrame(frame, plan)
@@ -499,7 +539,12 @@ do
 			end
 		end
 		for key, val in pairs(plan) do
-			local resolved = (val == "__MENU__") and defaultMenu or val
+			local resolved = val
+			if val == "__TARGET_PROXY__" then
+				resolved = EnsureActionProxy(frame, "_brunTargetProxy", "target")
+			elseif val == "__MENU_PROXY__" then
+				resolved = EnsureActionProxy(frame, "_brunMenuProxy", defaultMenu)
+			end
 			SetManagedAttr(frame, attrs, key, resolved)
 		end
 	end

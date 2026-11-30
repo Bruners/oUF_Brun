@@ -99,6 +99,7 @@ local DEFAULT_OPTIONS = {
 	interruptCastGlowColor = "40d9ff",
 	interruptCastGlowThickness = 2,
 	enableSwingBar = true,
+	enableManaRegenSpark = ((WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == _G.WOW_PROJECT_CAMELOT) or (GameVersion and GameVersion.Forever)) and true or false,
 	enableClassPower = true,
 	useComboDots = false,
 	playerWidth = 252,
@@ -1584,6 +1585,7 @@ local LIVE_OPTIONS = {
 	raidSpacingX = true,
 	raidSpacingY = true,
 	rangeAlpha = true,
+	enableManaRegenSpark = true,
 }
 
 local TAB_OPTION_KEYS = {
@@ -1594,7 +1596,7 @@ local TAB_OPTION_KEYS = {
 	frames = {
 		"showPortraits", "showPartyPortraits", "use2DPortraits", "showTargetTarget", "showTargetTargetTarget",
 		"showBossFrames", "bossSpacing", "showArenaFrames", "arenaSpacing",
-		"enableClassPower", "useComboDots", "enableSwingBar", "enableTotemBar", "oUFRuneBar",
+		"enableClassPower", "useComboDots", "enableSwingBar", "enableManaRegenSpark", "enableTotemBar", "oUFRuneBar",
 	},
 	sizing = {
 		"playerWidth", "playerHeight", "targetWidth", "targetHeight",
@@ -3036,7 +3038,7 @@ function ns.ToggleConfigGUI()
 			refreshArenaGap()
 		end
 
-		local card2 = CreateCard(p, "Class & Combat Bars", 156, 174)
+		local card2 = CreateCard(p, "Class & Combat Bars", 180, 174)
 		local classBars = {
 			{ key = "enableClassPower", label = "Class Power, Combo Points & Stagger", tip = "Show Combo Points, Holy Power, Chi, Soul Shards, Arcane Charges, Essence, or Stagger." },
 			{
@@ -3048,6 +3050,7 @@ function ns.ToggleConfigGUI()
 				dependsLabel = "Class Power, Combo Points & Stagger",
 			},
 			{ key = "enableSwingBar", label = "Player Swing Timer Bar", tip = "Display melee and ranged auto-attack swing timer bars." },
+			{ key = "enableManaRegenSpark", label = "Mana Regen / 5-Second Rule Spark", tip = "Show a 5-second rule spark (gold) and 2-second mana regen tick spark (cyan) on your Player mana bar." },
 			{ key = "enableTotemBar", label = "Clickable Totem Bar above Player", tip = "Style and anchor Shaman/class totems above your Player frame." },
 			{ key = "oUFRuneBar", label = "Use oUF Death Knight Rune Bar", tip = "Replace Blizzard's default Death Knight Rune Frame with oUF runes." },
 		}
@@ -4376,6 +4379,9 @@ function ns.ToggleConfigGUI()
 				ccScrollThumb:SetPoint("TOPRIGHT", card2, "TOPRIGHT", -6, -(46 + ratio * travel))
 			end
 
+			local summary = ns.GetClickCastSummary and ns.GetClickCastSummary() or nil
+			local dupIndices = summary and summary.duplicateIndices
+
 			for i = 1, CC_VISIBLE_ROWS do
 				local row = ccRows[i]
 				local idx = ccOffset + i
@@ -4385,8 +4391,16 @@ function ns.ToggleConfigGUI()
 					local slotOn = (entry.enabled ~= false)
 					row.cbBox:SetCheckedVisual(slotOn, ccEnabled)
 
+					local isDup = ccEnabled and slotOn and dupIndices and dupIndices[idx]
 					row.modBtn.text:SetText(MOD_TEXT[entry.mod or ""] or "None")
 					row.btnBtn.text:SetText(BTN_TEXT[entry.button or "1"] or "Left")
+					if isDup then
+						row.modBtn.text:SetTextColor(1, 0.45, 0.35)
+						row.btnBtn.text:SetTextColor(1, 0.45, 0.35)
+					else
+						row.modBtn.text:SetTextColor(0.92, 0.92, 0.95)
+						row.btnBtn.text:SetTextColor(0.92, 0.92, 0.95)
+					end
 
 					local act = entry.action or "spell"
 					if act == "spell" then
@@ -4417,16 +4431,19 @@ function ns.ToggleConfigGUI()
 			end
 
 			if ccEnabled then
-				local summary = ns.GetClickCastSummary and ns.GetClickCastSummary() or nil
 				local menuStr = summary and summary.menuCombo or "Right (Default)"
 				local tgtStr = summary and summary.targetCombo or "Left (Default)"
-				if summary and summary.menuAutoFallback then
+				local dupCount = summary and summary.duplicateCount or 0
+				local summaryLineText = string.format("Blizzard Menu: %s  |  Target: %s", menuStr, tgtStr)
+				if dupCount > 0 then
+					summaryLineText = summaryLineText .. string.format("  |  %d duplicate ignored", dupCount)
+					summaryText:SetTextColor(1, 0.55, 0.35)
+				elseif summary and summary.menuAutoFallback then
 					summaryText:SetTextColor(1, 0.80, 0.35)
-					summaryText:SetText(string.format("Blizzard Menu: %s  |  Target: %s", menuStr, tgtStr))
 				else
 					summaryText:SetTextColor(0.58, 0.80, 0.62)
-					summaryText:SetText(string.format("Blizzard Menu: %s  |  Target: %s", menuStr, tgtStr))
 				end
+				summaryText:SetText(summaryLineText)
 			else
 				summaryText:SetTextColor(0.62, 0.62, 0.68)
 				summaryText:SetText("Click-Casting disabled — default Blizzard Left/Right clicks are active.")

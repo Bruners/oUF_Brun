@@ -2202,6 +2202,7 @@ do
 		ApplyTestDebuffs()
 		if ns.RefreshAllDispelGlows then ns.RefreshAllDispelGlows() end
 		if ns.RefreshAllCastbarGlows then ns.RefreshAllCastbarGlows() end
+		if ns.RefreshManaRegenSpark then ns.RefreshManaRegenSpark() end
 		if testModeActive and ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
 		TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or TEXTURE
 		FONT = ns.GetFontPath and ns.GetFontPath() or FONT
@@ -2460,6 +2461,7 @@ local function ToggleTestFrames(forceOff)
 	ApplyThreatSettings()
 	ApplyTestDebuffs()
 	if ns.ApplyTestCastbars then ns.ApplyTestCastbars() end
+	if ns.RefreshManaRegenSpark then ns.RefreshManaRegenSpark() end
 
 	if ns.UpdateTestBtnState then
 		ns.UpdateTestBtnState()
@@ -2680,6 +2682,277 @@ local function CreateSwingBars(self)
 end
 
 --===================================================--
+-- Mana Regen / 5-Second Rule Spark (MP5 Timer)
+--===================================================--
+
+do
+	local FSR_DURATION = 5.0
+	local TICK_DURATION = 2.0
+	local MANA_TYPE = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+	local SPARK_TEXTURE = "Interface\\CastingBar\\UI-CastingBar-Spark"
+
+	local playerRef
+	local powerSpark, altSpark, watcher
+	local lastMana
+	local fsrStart, fsrEnd = 0, 0
+	local tickStart = 0
+
+	local function IsEnabled()
+		return ns.GetOptionsDB and (ns.GetOptionsDB().enableManaRegenSpark == true) or false
+	end
+
+	local function HideSparks()
+		if powerSpark then powerSpark:Hide() end
+		if altSpark then altSpark:Hide() end
+	end
+
+	local function StopUpdates()
+		if watcher then
+			watcher:SetScript("OnUpdate", nil)
+		end
+		HideSparks()
+	end
+
+	local function GetActiveBarAndSpark()
+		if not playerRef then return nil, nil end
+		if testModeActive then
+			return playerRef.Power, powerSpark
+		end
+		local pt = UnitPowerType("player")
+		if not issecretvalue(pt) and pt == MANA_TYPE then
+			return playerRef.Power, powerSpark
+		end
+		if playerRef.AdditionalPower and playerRef.AdditionalPower:IsShown() then
+			return playerRef.AdditionalPower, altSpark
+		end
+		return nil, nil
+	end
+
+	local function SpellUsesMana(spellID)
+		if not spellID or issecretvalue(spellID) then return false end
+		if not (C_Spell and C_Spell.GetSpellPowerCost) then return false end
+		local costs = C_Spell.GetSpellPowerCost(spellID)
+		if not costs or issecretvalue(costs) or type(costs) ~= "table" then return false end
+		for _, entry in ipairs(costs) do
+			if entry and not issecretvalue(entry) and type(entry) == "table" then
+				local pType = entry.type
+				local cost = entry.cost
+				local minCost = entry.minCost
+				if pType ~= nil and not issecretvalue(pType) and pType == MANA_TYPE then
+					if (cost ~= nil and not issecretvalue(cost) and cost > 0)
+						or (minCost ~= nil and not issecretvalue(minCost) and minCost > 0) then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function RenderPhase(bar, spark, isFSR, progress)
+		local barW = bar:GetWidth() or 0
+		local barH = bar:GetHeight() or 0
+		if barW <= 1 or barH <= 1 then
+			HideSparks()
+			return
+		end
+		if spark == powerSpark and altSpark then
+			altSpark:Hide()
+		elseif spark == altSpark and powerSpark then
+			powerSpark:Hide()
+		end
+		local posX = math.max(0, math.min(barW, barW * progress))
+		spark:SetSize(18, math.max(18, barH * 2.2))
+		if isFSR then
+			spark:SetVertexColor(1.0, 0.82, 0.35, 0.95)
+		else
+			spark:SetVertexColor(0.60, 0.90, 1.0, 0.85)
+		end
+		spark:ClearAllPoints()
+		spark:SetPoint("CENTER", bar, "LEFT", posX, 0)
+		spark:Show()
+	end
+
+	local function OnUpdate()
+		if not IsEnabled() or (not testModeActive and UnitIsDeadOrGhost("player")) then
+			StopUpdates()
+			return
+		end
+		local bar, spark = GetActiveBarAndSpark()
+		if not bar or not spark then
+			StopUpdates()
+			return
+		end
+		local now = GetTime()
+
+		if testModeActive then
+			local progress = (now % FSR_DURATION) / FSR_DURATION
+			RenderPhase(bar, spark, true, progress)
+			return
+		end
+
+		if now < fsrEnd then
+			local progress = (now - fsrStart) / FSR_DURATION
+			RenderPhase(bar, spark, true, progress)
+			return
+		end
+
+		local cur = UnitPower("player", MANA_TYPE)
+		local max = UnitPowerMax("player", MANA_TYPE)
+		if issecretvalue(cur) or issecretvalue(max) or max <= 0 or cur >= max then
+			StopUpdates()
+			return
+		end
+
+		if tickStart <= 0 or tickStart < fsrEnd then
+			tickStart = fsrEnd > 0 and fsrEnd or now
+		end
+		local progress = ((now - tickStart) % TICK_DURATION) / TICK_DURATION
+		RenderPhase(bar, spark, false, progress)
+	end
+
+	local function EnsureRunning()
+		if watcher and not watcher:GetScript("OnUpdate") then
+			watcher:SetScript("OnUpdate", OnUpdate)
+		end
+	end
+
+	local function Refresh()
+		if not watcher or not powerSpark then return end
+		if not IsEnabled() then
+			StopUpdates()
+			return
+		end
+		if testModeActive then
+			EnsureRunning()
+			OnUpdate()
+			return
+		end
+		if UnitIsDeadOrGhost("player") then
+			StopUpdates()
+			return
+		end
+		local bar = GetActiveBarAndSpark()
+		if not bar then
+			StopUpdates()
+			return
+		end
+		local now = GetTime()
+		local cur = UnitPower("player", MANA_TYPE)
+		local max = UnitPowerMax("player", MANA_TYPE)
+		if not issecretvalue(cur) and not issecretvalue(max) then
+			lastMana = cur
+			if max <= 0 or (cur >= max and now >= fsrEnd) then
+				StopUpdates()
+				return
+			end
+		elseif now >= fsrEnd then
+			StopUpdates()
+			return
+		end
+		EnsureRunning()
+		OnUpdate()
+	end
+	ns.RefreshManaRegenSpark = Refresh
+
+	local function CreateSparkTex(bar)
+		local tex = bar:CreateTexture(nil, "ARTWORK", nil, 7)
+		tex:SetTexture(SPARK_TEXTURE)
+		tex:SetBlendMode("ADD")
+		tex:Hide()
+		return tex
+	end
+
+	function ns.CreateManaRegenSpark(self)
+		if playerRef then return end
+		playerRef = self
+
+		powerSpark = CreateSparkTex(self.Power)
+		if self.AdditionalPower then
+			altSpark = CreateSparkTex(self.AdditionalPower)
+		end
+
+		watcher = CreateFrame("Frame", nil, self)
+		watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+		watcher:RegisterEvent("PLAYER_DEAD")
+		watcher:RegisterEvent("PLAYER_ALIVE")
+		watcher:RegisterEvent("PLAYER_UNGHOST")
+		watcher:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+		watcher:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+		watcher:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
+		watcher:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+
+		watcher:SetScript("OnEvent", function(_, event, _, arg2, arg3)
+			if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" or event == "UNIT_DISPLAYPOWER" then
+				local cur = UnitPower("player", MANA_TYPE)
+				if not issecretvalue(cur) then
+					lastMana = cur
+				else
+					lastMana = nil
+				end
+				Refresh()
+				return
+			end
+
+			if not IsEnabled() or testModeActive then return end
+
+			if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
+				if arg2 and arg2 ~= "MANA" then return end
+				local cur = UnitPower("player", MANA_TYPE)
+				local max = UnitPowerMax("player", MANA_TYPE)
+				if issecretvalue(cur) or issecretvalue(max) then return end
+				if max <= 0 then
+					lastMana = cur
+					StopUpdates()
+					return
+				end
+				local now = GetTime()
+				if lastMana ~= nil then
+					if cur < lastMana then
+						fsrStart = now
+						fsrEnd = now + FSR_DURATION
+						EnsureRunning()
+						OnUpdate()
+					elseif cur > lastMana then
+						tickStart = now
+						if cur >= max and now >= fsrEnd then
+							StopUpdates()
+						else
+							EnsureRunning()
+						end
+					elseif cur >= max and now >= fsrEnd then
+						StopUpdates()
+					end
+				end
+				lastMana = cur
+				return
+			end
+
+			if event == "UNIT_SPELLCAST_SUCCEEDED" then
+				local cur = UnitPower("player", MANA_TYPE)
+				if not issecretvalue(cur) and lastMana ~= nil then
+					return
+				end
+				if SpellUsesMana(arg3) and GetActiveBarAndSpark() then
+					local now = GetTime()
+					fsrStart = now
+					fsrEnd = now + FSR_DURATION
+					EnsureRunning()
+					OnUpdate()
+				end
+			end
+		end)
+
+		if self.AdditionalPower then
+			self.AdditionalPower:HookScript("OnShow", Refresh)
+			self.AdditionalPower:HookScript("OnHide", Refresh)
+		end
+
+		Refresh()
+	end
+end
+
+--===================================================--
 -- Portrait Box (3D Model or 2D Texture, Player & Target)
 --===================================================--
 
@@ -2728,14 +3001,23 @@ local function CreatePortrait(self, side)
 	self.PortraitHolder = holder
 	self.Portrait = portrait
 
+	local topLevel = (portrait.GetFrameLevel and portrait:GetFrameLevel() or holder:GetFrameLevel()) + 2
+	if self.BadgeOverlay then
+		self.BadgeOverlay:SetFrameLevel(math.max(self.BadgeOverlay:GetFrameLevel(), topLevel))
+	end
 	if side == "RIGHT" then
-		local topLevel = (portrait.GetFrameLevel and portrait:GetFrameLevel() or holder:GetFrameLevel()) + 2
-		if self.BadgeOverlay then
-			self.BadgeOverlay:SetFrameLevel(math.max(self.BadgeOverlay:GetFrameLevel(), topLevel))
-		end
 		if self.PvPIndicator then
 			self.PvPIndicator:ClearAllPoints()
 			self.PvPIndicator:SetPoint("TOPLEFT", holder, "TOPRIGHT", -8, 3)
+		end
+	elseif side == "LEFT" then
+		if self.CombatIndicator then
+			self.CombatIndicator:ClearAllPoints()
+			self.CombatIndicator:SetPoint("CENTER", holder, "BOTTOMLEFT", -1, 1)
+		end
+		if self.RestingIndicator then
+			self.RestingIndicator:ClearAllPoints()
+			self.RestingIndicator:SetPoint("CENTER", holder, "BOTTOMLEFT", -2, 2)
 		end
 	end
 end
@@ -2783,7 +3065,7 @@ local UnitSpecific = {
 		end
 		self.AlternativePower = altPower
 
-		local combat = pp:CreateTexture(nil, "OVERLAY")
+		local combat = (self.BadgeOverlay or pp):CreateTexture(nil, "OVERLAY", nil, 7)
 		combat:SetSize(16, 16)
 		combat:SetPoint("CENTER", pp, "BOTTOMLEFT", -5, -2)
 		self.CombatIndicator = combat
@@ -3029,9 +3311,9 @@ local UnitSpecific = {
 		end
 
 		if not isMaxLevel then
-			local resting = pp:CreateTexture(nil, "OVERLAY")
+			local resting = (self.BadgeOverlay or pp):CreateTexture(nil, "OVERLAY", nil, 7)
 			resting:SetSize(25, 20)
-			resting:SetPoint("BOTTOMLEFT", -15, -10)
+			resting:SetPoint("BOTTOMLEFT", pp, "BOTTOMLEFT", -15, -10)
 			self.RestingIndicator = resting
 		end
 
@@ -3051,6 +3333,9 @@ local UnitSpecific = {
 		CreatePrivateAuras(self, 20, "BOTTOMRIGHT", hp, "TOPRIGHT", 0, layout.playerShowBuffs and 30 or 4, "LEFT")
 		CreateTotemBar(self)
 		CreateSwingBars(self)
+		if ns.CreateManaRegenSpark then
+			ns.CreateManaRegenSpark(self)
+		end
 		if showPortraits then
 			CreatePortrait(self, "LEFT")
 		end
