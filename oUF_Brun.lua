@@ -3314,20 +3314,30 @@ do
 end
 
 --===================================================--
--- Portrait Box (3D Model or 2D Texture, Player & Target)
+-- Portrait Box (3D Model or 2D Texture, Player, Target & Party)
 --===================================================--
 
 local function CreatePortrait(self, side)
-	local pSize = (self:GetHeight() and self:GetHeight() > 0) and self:GetHeight() or height
+	local rawH = self:GetHeight()
+	local pSize = (rawH and not issecretvalue(rawH) and rawH > 0) and rawH or height
+	local portraitGap = 5
 	local holder = CreateFrame("Frame", nil, self)
+	holder:EnableMouse(false)
 	holder:SetSize(pSize, pSize)
 	ApplyBackdrop(holder)
 	if side == "LEFT" then
-		holder:SetPoint("TOPRIGHT", self, "TOPLEFT", -5, 0)
-		holder:SetPoint("BOTTOMRIGHT", self, "BOTTOMLEFT", -5, 0)
+		holder:SetPoint("TOPRIGHT", self, "TOPLEFT", -portraitGap, 0)
+		holder:SetPoint("BOTTOMRIGHT", self, "BOTTOMLEFT", -portraitGap, 0)
+		-- Expand the parent SecureUnitButton hit rect across the portrait so click-casting, targeting, menu, and tooltips work on it.
+		if not InCombatLockdown() and self.SetHitRectInsets then
+			self:SetHitRectInsets(-(pSize + portraitGap), 0, 0, 0)
+		end
 	else
-		holder:SetPoint("TOPLEFT", self, "TOPRIGHT", 5, 0)
-		holder:SetPoint("BOTTOMLEFT", self, "BOTTOMRIGHT", 5, 0)
+		holder:SetPoint("TOPLEFT", self, "TOPRIGHT", portraitGap, 0)
+		holder:SetPoint("BOTTOMLEFT", self, "BOTTOMRIGHT", portraitGap, 0)
+		if not InCombatLockdown() and self.SetHitRectInsets then
+			self:SetHitRectInsets(0, -(pSize + portraitGap), 0, 0)
+		end
 	end
 
 	local bg = holder:CreateTexture(nil, "BACKGROUND")
@@ -3349,6 +3359,9 @@ local function CreatePortrait(self, side)
 				portrait:SetModelAlpha(alpha)
 			end
 		end)
+	end
+	if portrait.EnableMouse then
+		portrait:EnableMouse(false)
 	end
 
 	local fallbackFrame = CreateFrame("Frame", nil, holder)

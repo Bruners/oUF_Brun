@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.3.1
+
+### Fixed
+- **Portrait Click-Casting & Mouse Interaction**: Expanded the parent `SecureUnitButton` hit rectangle (`SetHitRectInsets`, guarded against combat lockdown and secret height values) across portrait frames (`Party`, `Player`, and `Target`) and explicitly disabled mouse capture on `PortraitHolder` and 3D `PlayerModel` widgets so click-casting, targeting, unit menus, and tooltips work directly on portraits.
+
 ## v2.3.0
 
 ### Added
