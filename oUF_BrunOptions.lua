@@ -63,6 +63,7 @@ local DEFAULT_OPTIONS = {
 	clickCastPlayer = false,
 	clickCastTarget = false,
 	clickCastFocus = false,
+	clickCastTooltip = "modifier",
 	showPortraits = false,
 	showPartyPortraits = false,
 	use2DPortraits = false,
@@ -475,6 +476,9 @@ function ns.GetOptionsDB()
 			if opts[k] == nil then
 				opts[k] = v
 			end
+		end
+		if opts.clickCastTooltip == "all" then
+			opts.clickCastTooltip = "modifier"
 		end
 		hydratedOptions[opts] = true
 	end
@@ -1545,6 +1549,7 @@ local LIVE_OPTIONS = {
 	clickCastPlayer = true,
 	clickCastTarget = true,
 	clickCastFocus = true,
+	clickCastTooltip = true,
 	showTargetHighlight = true,
 	enableThreatHighlight = true,
 	threatStyle = true,
@@ -1642,7 +1647,7 @@ local TAB_OPTION_KEYS = {
 		"raidSpacingX", "raidSpacingY",
 	},
 	clickcast = {
-		"enableClickCast", "clickCastPlayer", "clickCastTarget", "clickCastFocus",
+		"enableClickCast", "clickCastPlayer", "clickCastTarget", "clickCastFocus", "clickCastTooltip",
 	},
 	colors = {
 		"healthColorMode", "healthColorPlayerOnly", "friendlyLevelColor", "friendlyLevelUseDifficulty",
@@ -4240,7 +4245,7 @@ function ns.ToggleConfigGUI()
 	-- Page 7: Click-Cast
 	do
 		local p = pages.clickcast
-		local card1 = CreateCard(p, "Click-Casting", 96, 6)
+		local card1 = CreateCard(p, "Click-Casting", 120, 6)
 		local ccEnableRow = CreateToggleRow(card1, {
 			key = "enableClickCast",
 			label = "Enable Click-Casting on Party & Raid Frames",
@@ -4294,9 +4299,51 @@ function ns.ToggleConfigGUI()
 			scopeBtns[idx] = b
 		end
 
-		local card2 = CreateCard(p, "Class Click Bindings", 258, 108)
+		local tooltipLbl = card1:CreateFontString(nil, "OVERLAY")
+		tooltipLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		tooltipLbl:SetPoint("TOPLEFT", 14, -93)
+		tooltipLbl:SetTextColor(0.92, 0.92, 0.95)
+		tooltipLbl:SetText("Unit Tooltip:")
+
+		local tooltipLiveBadge = card1:CreateFontString(nil, "OVERLAY")
+		tooltipLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		tooltipLiveBadge:SetPoint("TOPRIGHT", -14, -94)
+		tooltipLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		tooltipLiveBadge:SetText("LIVE")
+
+		local tooltipDefs = {
+			{ value = "off", label = "Off", w = 44, tip = "Do not append click-cast bindings to unit tooltips." },
+			{ value = "modifier", label = "Held Mod", w = 74, tip = "Show only the bindings for the currently held modifier key (Shift / Ctrl / Alt), updating live." },
+			{ value = "verbose", label = "Verbose", w = 64, tip = "Show all active click-cast bindings on the unit tooltip and highlight the currently held modifier live." },
+		}
+		local tooltipBtns = {}
+		for idx, def in ipairs(tooltipDefs) do
+			local b = CreateActionButton(card1, def.label, def.w, 19, function()
+				local opts = ns.GetOptionsDB()
+				if opts.enableClickCast ~= true then return end
+				OnOptionChanged("clickCastTooltip", def.value)
+				if pageRefreshers.clickcast then pageRefreshers.clickcast() end
+			end)
+			if idx == 1 then
+				b:SetPoint("TOPLEFT", 112, -89)
+			else
+				b:SetPoint("LEFT", tooltipBtns[idx - 1], "RIGHT", 6, 0)
+			end
+			b:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine("Click-Cast Unit Tooltip: " .. def.label, 1, 0.82, 0)
+				GameTooltip:AddLine(def.tip, 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+				GameTooltip:Show()
+			end)
+			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			b.modeValue = def.value
+			tooltipBtns[idx] = b
+		end
+
+		local card2 = CreateCard(p, "Class Click Bindings", 232, 132)
 		local ccOffset = 0
-		local CC_VISIBLE_ROWS = 7
+		local CC_VISIBLE_ROWS = 6
 
 		local MOD_CHOICES = {
 			{ value = "", label = "None" },
@@ -4623,6 +4670,16 @@ function ns.ToggleConfigGUI()
 			scopeLiveBadge:SetAlpha(ccEnabled and 1 or 0.4)
 			for _, b in ipairs(scopeBtns) do
 				b:SetActive(ccEnabled and (opts[b.scopeKey] == true))
+				b:SetAlpha(ccEnabled and 1 or 0.45)
+			end
+			tooltipLbl:SetAlpha(ccEnabled and 1 or 0.45)
+			tooltipLiveBadge:SetAlpha(ccEnabled and 1 or 0.4)
+			local curTipMode = opts.clickCastTooltip
+			if curTipMode ~= "off" and curTipMode ~= "modifier" and curTipMode ~= "verbose" then
+				curTipMode = "modifier"
+			end
+			for _, b in ipairs(tooltipBtns) do
+				b:SetActive(ccEnabled and curTipMode == b.modeValue)
 				b:SetAlpha(ccEnabled and 1 or 0.45)
 			end
 			local bindings = ns.GetClickCastBindings and ns.GetClickCastBindings() or {}

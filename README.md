@@ -14,6 +14,7 @@ Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** fo
 - **Click-Casting (`oUF_BrunClickCast.lua`)**:
   - Optional per-class HealKit-style click bindings on Party, Party Pets, and Raid frames (with optional expansion to `Player`, `Target`, and `Focus`), supporting `Left`, `Right`, `Middle`, `Btn 4`, `Btn 5` + single or combo modifiers (`Shift`, `Ctrl`, `Alt`, `Ctrl+Shift`, `Alt+Shift`, `Alt+Ctrl`), **`Custom Macro...`** scripts, and automatic conflict resolution.
   - Preserves Blizzard's unit menu (`Whisper`, `Uninvite`, `Trade`, `Inspect`) and targeting via secure fallback proxies.
+  - Displays live unit tooltip click-cast hints (`Held Mod`, `Verbose`, or `Off`) with spell icons and modifier updates on hover.
 - **Aggro & Threat**:
   - Live visual threat styles (`Border`, `Outer Glow`, `Tint`, `Badge`, `Glow + Badge`), plus **LibCustomGlow-1.0** styles (`Pixel Glow`, `Autocast`, `Button Glow`, `Proc Glow`, `Pixel + Badge`, `Autocast + Badge`) with live Speed, Lines/Particles, Width, Autocast Scale, and Pixel Border Backing controls.
   - Optional Target Threat % pill (`100%` tank scale or `110%`/`130%` raw pull threshold).

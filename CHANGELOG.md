@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.4.0
+
+### Added
+- **Click-Cast Unit Tooltips (`/brun` → Click-Cast)**: Appends active click-cast spell icons, macro targets (`#showtooltip` / `/cast` / `/use`), and unit menu/target/focus/assist bindings directly to unit tooltips on click-cast-enabled frames, updating live on `MODIFIER_STATE_CHANGED` when holding `Shift`, `Ctrl`, or `Alt`.
+- **Live Tooltip Display Modes (`Off` / `Held Mod` / `Verbose`)**: Defaults to compact `Held Mod` mode (showing only the currently held modifier's bindings with an inline `Hold: ...` modifier hint on the header), with a live `Verbose` option to list all bindings while highlighting the held modifier, or `Off` to disable.
+
 ## v2.3.1
 
 ### Fixed

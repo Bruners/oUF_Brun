@@ -161,6 +161,8 @@ do
 		},
 	}
 
+	local issecretvalue = _G.issecretvalue or function() return false end
+
 	local VALID_MODS = {
 		[""] = true,
 		["shift-"] = true,
@@ -172,6 +174,31 @@ do
 	}
 	local VALID_BUTTONS = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true }
 	local FALLBACK_MODS = { "alt-", "ctrl-", "shift-", "alt-ctrl-" }
+	local MOD_ORDER = {
+		[""] = 1,
+		["shift-"] = 2,
+		["ctrl-"] = 3,
+		["alt-"] = 4,
+		["ctrl-shift-"] = 5,
+		["alt-shift-"] = 6,
+		["alt-ctrl-"] = 7,
+	}
+	local MOD_BADGE_LABELS = {
+		[""] = "No Modifier",
+		["shift-"] = "Shift",
+		["ctrl-"] = "Ctrl",
+		["alt-"] = "Alt",
+		["ctrl-shift-"] = "Ctrl+Shift",
+		["alt-shift-"] = "Alt+Shift",
+		["alt-ctrl-"] = "Alt+Ctrl",
+		["alt-ctrl-shift-"] = "Alt+Ctrl+Shift",
+	}
+	local ACTION_TOOLTIP_LABELS = {
+		menu = "Unit Menu",
+		target = "Target Unit",
+		focus = "Focus Unit",
+		assist = "Assist Unit",
+	}
 	local MOD_LABELS = {
 		[""] = "",
 		["shift-"] = "Shift+",
@@ -185,6 +212,35 @@ do
 
 	local function FormatComboLabel(mod, button)
 		return (MOD_LABELS[mod or ""] or (mod or "")) .. (BTN_LABELS[button or "1"] or ("Btn " .. tostring(button)))
+	end
+
+	local function GetClickCastTooltipMode()
+		local mode = ns.GetOptionsDB and ns.GetOptionsDB().clickCastTooltip
+		if mode == "off" or mode == "verbose" then
+			return mode
+		end
+		return "modifier"
+	end
+
+	local function GetCurrentModifierPrefix()
+		local mod = ""
+		if IsAltKeyDown and IsAltKeyDown() then
+			mod = mod .. "alt-"
+		end
+		if IsControlKeyDown and IsControlKeyDown() then
+			mod = mod .. "ctrl-"
+		end
+		if IsShiftKeyDown and IsShiftKeyDown() then
+			mod = mod .. "shift-"
+		end
+		return mod
+	end
+
+	local function FormatSpellIconPrefix(iconID)
+		if iconID and not issecretvalue(iconID) then
+			return string.format("|T%s:13:13:0:0:64:64:4:60:4:60|t ", tostring(iconID))
+		end
+		return ""
 	end
 
 	local function GetSpellDisplayInfo(idOrName)
@@ -361,6 +417,9 @@ do
 	local clickCastFrames = {}
 	local pendingHeaderRegister = {}
 	local pendingClickCastUpdate = false
+	local resolvedTooltipEntries = {}
+	local hoveredClickCastFrame = nil
+	local postCallFired = false
 	local lastSummary = {
 		enabledCount = 0,
 		menuCombo = "Right (Default)",
@@ -400,8 +459,66 @@ do
 		frame._brunClickCastAttrs = nil
 	end
 
+	local function FormatMacroTooltip(macroText)
+		if type(macroText) ~= "string" or macroText == "" then
+			return "Macro"
+		end
+		local showTarget = macroText:match("#showtooltip%s+([^\r\n]+)")
+		if showTarget and not showTarget:find(";", 1, true) then
+			showTarget = showTarget:gsub("^%s*(%b[]%s*)+", ""):gsub("^!", ""):match("^%s*(.-)%s*$")
+			if showTarget and showTarget ~= "" then
+				local info = GetSpellDisplayInfo(showTarget)
+				if info and info.name and not issecretvalue(info.name) then
+					return FormatSpellIconPrefix(info.iconID) .. info.name .. " |cff78d890(Macro)|r"
+				end
+			end
+		end
+		for line in macroText:gmatch("[^\r\n]+") do
+			local castTarget = line:match("^%s*/[cC][aA][sS][tT]%s+(.+)") or line:match("^%s*/[uU][sS][eE]%s+(.+)")
+			if castTarget then
+				if not castTarget:find(";", 1, true) then
+					castTarget = castTarget:gsub("^%s*(%b[]%s*)+", ""):gsub("^!", ""):match("^%s*(.-)%s*$")
+					if castTarget and castTarget ~= "" then
+						local info = GetSpellDisplayInfo(castTarget)
+						if info and info.name and not issecretvalue(info.name) then
+							return FormatSpellIconPrefix(info.iconID) .. info.name .. " |cff78d890(Macro)|r"
+						end
+					end
+				end
+				break
+			end
+		end
+		for line in macroText:gmatch("[^\r\n]+") do
+			local trimmed = line:match("^%s*(.-)%s*$")
+			if trimmed ~= "" then
+				if #trimmed > 28 then
+					trimmed = trimmed:sub(1, 25) .. "..."
+				end
+				return "Macro: " .. trimmed
+			end
+		end
+		return "Macro"
+	end
+
+	local function FormatTooltipEntryAction(entry)
+		local act = entry.action
+		if act == "spell" then
+			local spellName = entry.spell or ""
+			local info = spellName ~= "" and GetSpellDisplayInfo(spellName)
+			if info and info.name and not issecretvalue(info.name) then
+				return FormatSpellIconPrefix(info.iconID) .. info.name, 1, 1, 1
+			end
+			return spellName, 1, 1, 1
+		elseif act == "macro" then
+			return FormatMacroTooltip(entry.macro), 0.48, 0.94, 0.68
+		end
+		local label = (ACTION_TOOLTIP_LABELS[act] or act) .. (entry.isAuto and " (Auto)" or "")
+		return label, 0.78, 0.82, 0.88
+	end
+
 	local function ResolveClickCastPlan()
 		if not IsClickCastEnabled() then
+			resolvedTooltipEntries = {}
 			lastSummary = {
 				enabledCount = 0,
 				menuCombo = "Right (Default)",
@@ -415,6 +532,7 @@ do
 
 		local bindings = ns.GetClickCastBindings()
 		local plan = {}
+		local entries = {}
 		local seenCombo = {}
 		local duplicateIndices = {}
 		local duplicateCount = 0
@@ -438,6 +556,7 @@ do
 						if spellName ~= "" then
 							plan[mod .. "type" .. button] = "spell"
 							plan[mod .. "spell" .. button] = spellName
+							table.insert(entries, { mod = mod, button = button, action = "spell", spell = spellName })
 							seenCombo[combo] = true
 							enabledCount = enabledCount + 1
 						end
@@ -445,12 +564,14 @@ do
 						-- Route through a child SecureActionButton proxy so Retail/Forever C_ClickBindings does not drop modified menu clicks.
 						plan[mod .. "type" .. button] = "click"
 						plan[mod .. "clickbutton" .. button] = "__MENU_PROXY__"
+						table.insert(entries, { mod = mod, button = button, action = "menu" })
 						seenCombo[combo] = true
 						enabledCount = enabledCount + 1
 						if not menuCombo then menuCombo = FormatComboLabel(mod, button) end
 					elseif act == "target" then
 						plan[mod .. "type" .. button] = "click"
 						plan[mod .. "clickbutton" .. button] = "__TARGET_PROXY__"
+						table.insert(entries, { mod = mod, button = button, action = "target" })
 						seenCombo[combo] = true
 						enabledCount = enabledCount + 1
 						if not targetCombo then
@@ -464,11 +585,13 @@ do
 						if macroText ~= "" then
 							plan[mod .. "type" .. button] = "macro"
 							plan[mod .. "macrotext" .. button] = macroText
+							table.insert(entries, { mod = mod, button = button, action = "macro", macro = macroText })
 							seenCombo[combo] = true
 							enabledCount = enabledCount + 1
 						end
 					elseif act == "focus" or act == "assist" then
 						plan[mod .. "type" .. button] = act
+						table.insert(entries, { mod = mod, button = button, action = act })
 						seenCombo[combo] = true
 						enabledCount = enabledCount + 1
 					end
@@ -479,12 +602,14 @@ do
 		-- Guarantee Blizzard unit context menu & targeting remain reachable even when plain Right/Left are overridden.
 		if not menuCombo then
 			if not seenCombo["2"] then
+				table.insert(entries, { mod = "", button = "2", action = "menu", isDefault = true })
 				menuCombo = "Right (Default)"
 			else
 				for _, fbMod in ipairs(FALLBACK_MODS) do
 					if not seenCombo[fbMod .. "2"] then
 						plan[fbMod .. "type2"] = "click"
 						plan[fbMod .. "clickbutton2"] = "__MENU_PROXY__"
+						table.insert(entries, { mod = fbMod, button = "2", action = "menu", isAuto = true })
 						seenCombo[fbMod .. "2"] = true
 						menuCombo = FormatComboLabel(fbMod, "2") .. " (Auto)"
 						menuAutoFallback = true
@@ -496,12 +621,14 @@ do
 
 		if not targetCombo then
 			if not seenCombo["1"] then
+				table.insert(entries, { mod = "", button = "1", action = "target", isDefault = true })
 				targetCombo = "Left (Default)"
 			else
 				for _, fbMod in ipairs(FALLBACK_MODS) do
 					if not seenCombo[fbMod .. "1"] then
 						plan[fbMod .. "type1"] = "click"
 						plan[fbMod .. "clickbutton1"] = "__TARGET_PROXY__"
+						table.insert(entries, { mod = fbMod, button = "1", action = "target", isAuto = true })
 						seenCombo[fbMod .. "1"] = true
 						targetCombo = FormatComboLabel(fbMod, "1") .. " (Auto)"
 						break
@@ -509,6 +636,12 @@ do
 				end
 			end
 		end
+
+		table.sort(entries, function(a, b)
+			local ma, mb = MOD_ORDER[a.mod] or 99, MOD_ORDER[b.mod] or 99
+			if ma ~= mb then return ma < mb end
+			return (tonumber(a.button) or 99) < (tonumber(b.button) or 99)
+		end)
 
 		lastSummary = {
 			enabledCount = enabledCount,
@@ -519,7 +652,11 @@ do
 			duplicateIndices = duplicateIndices,
 		}
 
-		if not next(plan) then return nil end
+		if not next(plan) then
+			resolvedTooltipEntries = {}
+			return nil
+		end
+		resolvedTooltipEntries = entries
 		return plan
 	end
 
@@ -649,12 +786,152 @@ do
 		return ns.GetClickCastBindings()
 	end
 
+	local function IsFrameClickCastTooltipActive(frame)
+		return frame ~= nil
+			and clickCastFrames[frame] ~= nil
+			and IsClickCastEnabled()
+			and IsScopeEnabled(clickCastFrames[frame])
+			and GetClickCastTooltipMode() ~= "off"
+			and #resolvedTooltipEntries > 0
+	end
+
+	local function AppendClickCastTooltip(tooltip, owner)
+		if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
+		if not IsFrameClickCastTooltipActive(owner) then return end
+
+		local mode = GetClickCastTooltipMode()
+		local activeMod = GetCurrentModifierPrefix()
+		local badge = MOD_BADGE_LABELS[activeMod] or activeMod
+
+		local lr, lg, lb = 0.95, 0.82, 0.40
+		if activeMod ~= "" then
+			lr, lg, lb = 1, 0.84, 0.30
+		end
+
+		tooltip:AddLine(" ")
+		if mode == "modifier" then
+			local matchedEntries = {}
+			local seenOther = {}
+			local otherMods = {}
+			for _, entry in ipairs(resolvedTooltipEntries) do
+				if entry.mod == activeMod then
+					table.insert(matchedEntries, entry)
+				elseif entry.mod ~= "" and not seenOther[entry.mod] then
+					seenOther[entry.mod] = true
+					table.insert(otherMods, entry.mod)
+				end
+			end
+
+			if activeMod == "" then
+				local rightHeader = "No Modifier"
+				if #otherMods > 0 then
+					local labels = {}
+					for _, m in ipairs(otherMods) do
+						table.insert(labels, MOD_BADGE_LABELS[m] or m)
+					end
+					rightHeader = "Hold: " .. table.concat(labels, ", ")
+				end
+				tooltip:AddDoubleLine("Click-Cast", rightHeader, 1, 0.56, 0.12, 0.58, 0.58, 0.65)
+			else
+				tooltip:AddDoubleLine("Click-Cast", badge, 1, 0.56, 0.12, 1, 0.85, 0.25)
+			end
+
+			if #matchedEntries == 0 then
+				tooltip:AddLine("No bindings for " .. badge, 0.55, 0.55, 0.62)
+			else
+				for _, entry in ipairs(matchedEntries) do
+					local actionText, rr, rg, rb = FormatTooltipEntryAction(entry)
+					tooltip:AddDoubleLine(FormatComboLabel(entry.mod, entry.button), actionText, lr, lg, lb, rr, rg, rb)
+				end
+			end
+		else
+			if activeMod == "" then
+				tooltip:AddDoubleLine("Click-Cast", badge, 1, 0.56, 0.12, 0.58, 0.58, 0.65)
+			else
+				tooltip:AddDoubleLine("Click-Cast", badge, 1, 0.56, 0.12, 1, 0.85, 0.25)
+			end
+			for _, entry in ipairs(resolvedTooltipEntries) do
+				local actionText, rr, rg, rb = FormatTooltipEntryAction(entry)
+				local keyLabel = FormatComboLabel(entry.mod, entry.button)
+				if entry.mod == activeMod then
+					tooltip:AddDoubleLine(keyLabel, actionText, lr, lg, lb, rr, rg, rb)
+				else
+					tooltip:AddDoubleLine(keyLabel, actionText, 0.46, 0.46, 0.52, 0.56, 0.56, 0.62)
+				end
+			end
+		end
+	end
+
+	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip)
+			if not tooltip or tooltip ~= GameTooltip then return end
+			if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+			local owner = tooltip:GetOwner()
+			if owner and IsFrameClickCastTooltipActive(owner) then
+				postCallFired = true
+				AppendClickCastTooltip(tooltip, owner)
+			end
+		end)
+	end
+
+	if GameTooltip and GameTooltip.HookScript then
+		GameTooltip:HookScript("OnHide", function()
+			hoveredClickCastFrame = nil
+		end)
+	end
+
+	ns.OnClickCastFrameEnter = function(frame)
+		hoveredClickCastFrame = (frame and clickCastFrames[frame]) and frame or nil
+		postCallFired = false
+	end
+
+	ns.PostClickCastUnitTooltip = function(tooltip, frame)
+		if not postCallFired and tooltip and frame and IsFrameClickCastTooltipActive(frame) then
+			AppendClickCastTooltip(tooltip, frame)
+			tooltip:Show()
+		end
+	end
+
+	ns.OnClickCastFrameLeave = function(frame)
+		if hoveredClickCastFrame == frame then
+			hoveredClickCastFrame = nil
+		end
+	end
+
+	local function RefreshHoveredClickCastTooltip()
+		if not hoveredClickCastFrame or not GameTooltip or (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+			return
+		end
+		if not GameTooltip:IsShown() or GameTooltip:GetOwner() ~= hoveredClickCastFrame then
+			hoveredClickCastFrame = nil
+			return
+		end
+		if not IsFrameClickCastTooltipActive(hoveredClickCastFrame) then
+			return
+		end
+		local unit = hoveredClickCastFrame.__unit or hoveredClickCastFrame:GetAttribute("unit")
+		if not unit or not UnitExists(unit) then
+			return
+		end
+		postCallFired = false
+		GameTooltip:SetUnit(unit)
+		if not postCallFired then
+			AppendClickCastTooltip(GameTooltip, hoveredClickCastFrame)
+			GameTooltip:Show()
+		end
+	end
+
 	local ccWatcher = CreateFrame("Frame")
 	ccWatcher:RegisterEvent("PLAYER_LOGIN")
 	ccWatcher:RegisterEvent("SPELLS_CHANGED")
 	ccWatcher:RegisterEvent("PLAYER_TALENT_UPDATE")
 	ccWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+	ccWatcher:RegisterEvent("MODIFIER_STATE_CHANGED")
 	ccWatcher:SetScript("OnEvent", function(_, event)
+		if event == "MODIFIER_STATE_CHANGED" then
+			RefreshHoveredClickCastTooltip()
+			return
+		end
 		if event == "PLAYER_REGEN_ENABLED" and not pendingClickCastUpdate then return end
 		ns.UpdateClickCastFrames()
 	end)

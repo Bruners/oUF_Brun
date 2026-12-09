@@ -274,11 +274,20 @@ end
 local function UnitFrameOnEnter(self)
 	local unit = self.__unit or self:GetAttribute("unit")
 	if not unit or not UnitExists(unit) then return end
+	if ns.OnClickCastFrameEnter then
+		ns.OnClickCastFrameEnter(self)
+	end
 	GameTooltip_SetDefaultAnchor(GameTooltip, self)
 	GameTooltip:SetUnit(unit)
+	if ns.PostClickCastUnitTooltip then
+		ns.PostClickCastUnitTooltip(GameTooltip, self)
+	end
 end
 
-local function UnitFrameOnLeave()
+local function UnitFrameOnLeave(self)
+	if ns.OnClickCastFrameLeave then
+		ns.OnClickCastFrameLeave(self)
+	end
 	GameTooltip:FadeOut()
 end
 
