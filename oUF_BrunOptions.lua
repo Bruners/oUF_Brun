@@ -69,6 +69,7 @@ local DEFAULT_OPTIONS = {
 	nameplateWidth = 136,
 	nameplateHeight = 14,
 	nameplateAuraSize = 18,
+	nameplateFontSize = 10,
 	nameplateNonTargetAlpha = 0.75,
 	enableClickCast = false,
 	clickCastPlayer = false,
@@ -1434,6 +1435,7 @@ local SIZE_LIMITS = {
 	nameplateWidth = { min = 80, max = 260, def = 136 },
 	nameplateHeight = { min = 8, max = 32, def = 14 },
 	nameplateAuraSize = { min = 12, max = 30, def = 18 },
+	nameplateFontSize = { min = 7, max = 24, def = 10 },
 }
 
 function ns.GetSize(key)
@@ -1626,6 +1628,7 @@ local LIVE_OPTIONS = {
 	nameplateTargetHighlight = true,
 	nameplateWidth = true,
 	nameplateHeight = true,
+	nameplateFontSize = true,
 	nameplateNonTargetAlpha = true,
 	rangeAlpha = true,
 	enableManaRegenSpark = true,
@@ -1676,7 +1679,7 @@ local TAB_OPTION_KEYS = {
 	nameplates = {
 		"enableNameplates", "nameplateCastBar", "nameplateShowDebuffs",
 		"nameplateShowLevel", "nameplateShowHealth", "nameplateColorThreat", "nameplateTargetHighlight",
-		"nameplateWidth", "nameplateHeight", "nameplateAuraSize", "nameplateNonTargetAlpha",
+		"nameplateWidth", "nameplateHeight", "nameplateAuraSize", "nameplateFontSize", "nameplateNonTargetAlpha",
 	},
 	clickcast = {
 		"enableClickCast", "clickCastPlayer", "clickCastTarget", "clickCastFocus", "clickCastTooltip",
@@ -4386,7 +4389,9 @@ function ns.ToggleConfigGUI()
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(string.format("%s (%d - %d px, Default: %d px)", labelTxt, lim.min, lim.max, lim.def), 1, 0.82, 0)
 				GameTooltip:AddLine(string.format("Click: +/-%d px  |  Shift-Click: +/-%d px  |  Scroll: +/-1 px", normalStep, shiftStep), 0.85, 0.85, 0.9, true)
-				if LIVE_OPTIONS[key] then
+				if key == "nameplateFontSize" then
+					GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+				elseif LIVE_OPTIONS[key] then
 					GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
 				else
 					GameTooltip:AddLine("Requires Reload UI to apply.", 0.65, 0.65, 0.7)
@@ -4416,14 +4421,7 @@ function ns.ToggleConfigGUI()
 		CreateNpStepper("Width", "nameplateWidth", 14, 100, 34, 4, 10)
 		CreateNpStepper("Height", "nameplateHeight", 214, 294, 34, 1, 4)
 		CreateNpStepper("Debuff Size", "nameplateAuraSize", 14, 100, 62, 1, 4)
-
-		local npSizeNote = card2:CreateFontString(nil, "OVERLAY")
-		npSizeNote:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
-		npSizeNote:SetPoint("TOPLEFT", 214, -66)
-		npSizeNote:SetPoint("TOPRIGHT", -14, -66)
-		npSizeNote:SetJustifyH("LEFT")
-		npSizeNote:SetTextColor(0.62, 0.62, 0.68)
-		npSizeNote:SetText("Width & Height apply live out of combat.")
+		CreateNpStepper("Font Size", "nameplateFontSize", 214, 294, 62, 1, 2)
 
 		local nonTargetSlider = CreateFlatSlider(card2, {
 			label = "Non-Target Opacity",

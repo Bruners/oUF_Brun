@@ -35,6 +35,24 @@ local function GetNameplateAuraSize()
 	return (ns.GetSize and ns.GetSize("nameplateAuraSize")) or 18
 end
 
+local function GetNameplateFontSize()
+	return (ns.GetSize and ns.GetSize("nameplateFontSize")) or 10
+end
+
+local function ApplyFontStringSize(fs, baseSize, category, fontPath, fontFlags, fontOff)
+	if not fs then return end
+	if ns.TrackFontString then
+		ns.TrackFontString(fs, baseSize, category)
+	end
+	if fs.SetFont then
+		local sz = math.max(7, baseSize + fontOff)
+		local ok, applied = pcall(fs.SetFont, fs, fontPath, sz, fontFlags)
+		if ok and not applied and FONT then
+			pcall(fs.SetFont, fs, FONT, sz, fontFlags)
+		end
+	end
+end
+
 local function GetNameplateNonTargetAlpha()
 	return ns.GetNameplateNonTargetAlpha and ns.GetNameplateNonTargetAlpha() or 0.75
 end
@@ -126,10 +144,11 @@ local function CreateNameplateStyle(self)
 	local fontPath = ns.GetFontPath and ns.GetFontPath("health") or FONT
 	local fontFlags = ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE"
 	local fontOff = ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0
+	local npFontSize = GetNameplateFontSize()
+	local subFontSize = math.max(7, npFontSize - 1)
 
 	local hpp = hp:CreateFontString(nil, "OVERLAY")
-	hpp:SetFont(fontPath, math.max(7, 9 + fontOff), fontFlags)
-	if ns.TrackFontString then ns.TrackFontString(hpp, 9, "health") end
+	ApplyFontStringSize(hpp, subFontSize, "health", fontPath, fontFlags, fontOff)
 	hpp:SetPoint("RIGHT", hp, "RIGHT", -2, 0)
 	hpp:SetTextColor(1, 1, 1)
 	hpp:SetJustifyH("RIGHT")
@@ -138,8 +157,7 @@ local function CreateNameplateStyle(self)
 	hpp:SetShown(opts.nameplateShowHealth ~= false)
 
 	local name = hp:CreateFontString(nil, "OVERLAY")
-	name:SetFont(fontPath, math.max(7, 10 + fontOff), fontFlags)
-	if ns.TrackFontString then ns.TrackFontString(name, 10, "health") end
+	ApplyFontStringSize(name, npFontSize, "health", fontPath, fontFlags, fontOff)
 	name:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 1, 3)
 	name:SetPoint("BOTTOMRIGHT", self, "TOPRIGHT", -1, 3)
 	name:SetWordWrap(false)
@@ -173,7 +191,7 @@ local function CreateNameplateStyle(self)
 	self.QuestIndicator = quest
 
 	if opts.nameplateCastBar ~= false and ns.CreateCastbar then
-		ns.CreateCastbar(self, hp, -3, false, { height = 11, fontSize = 9, isNamePlate = true })
+		ns.CreateCastbar(self, hp, -3, false, { height = 11, fontSize = subFontSize, isNamePlate = true })
 	end
 
 	if opts.nameplateShowDebuffs ~= false and ns.CreateAuraWidget then
@@ -182,7 +200,7 @@ local function CreateNameplateStyle(self)
 			disableMouse = true,
 			maxFrameCount = math.max(1, math.floor(npW / (auraSize + 3))),
 		})
-		debuffs:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, 17)
+		debuffs:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, math.max(15, npFontSize + fontOff + 7))
 		self.NameplateDebuffs = debuffs
 	end
 end
@@ -211,11 +229,19 @@ function ns.ApplyNameplateSettings()
 	local hlOn = (opts.nameplateTargetHighlight ~= false)
 	local nameTag = GetNameTag(showLevel)
 	local auraSize = GetNameplateAuraSize()
+	local npFontSize = GetNameplateFontSize()
+	local subFontSize = math.max(7, npFontSize - 1)
+	local healthFontPath = ns.GetFontPath and ns.GetFontPath("health") or FONT
+	local castFontPath = ns.GetFontPath and ns.GetFontPath("castbar") or FONT
+	local fontFlags = ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE"
+	local fontOff = ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0
+	local debuffOffsetY = math.max(15, npFontSize + fontOff + 7)
 
 	for frame in pairs(spawnedNameplates) do
 		if not IsFrameForbidden(frame) then
 			local isActive = activeNameplates[frame] and true or false
 			if frame.Name then
+				ApplyFontStringSize(frame.Name, npFontSize, "health", healthFontPath, fontFlags, fontOff)
 				frame:Tag(frame.Name, nameTag)
 				if isActive and frame.UpdateTags then
 					frame:UpdateTags()
@@ -223,6 +249,7 @@ function ns.ApplyNameplateSettings()
 			end
 			if frame.Health then
 				if frame.Health.value then
+					ApplyFontStringSize(frame.Health.value, subFontSize, "health", healthFontPath, fontFlags, fontOff)
 					frame.Health.value:SetShown(showHealth)
 				end
 				if frame.Health.SetColorThreat then
@@ -234,9 +261,16 @@ function ns.ApplyNameplateSettings()
 					frame.Health:ForceUpdate()
 				end
 			end
+			if frame.Castbar then
+				ApplyFontStringSize(frame.Castbar.Text, subFontSize, "castbar", castFontPath, fontFlags, fontOff)
+				ApplyFontStringSize(frame.Castbar.Time, subFontSize, "castbar", castFontPath, fontFlags, fontOff)
+				ApplyFontStringSize(frame.Castbar.Delay, subFontSize, "castbar", castFontPath, fontFlags, fontOff)
+			end
 			if frame.NameplateDebuffs then
 				frame.NameplateDebuffs:SetWidth(npW)
 				frame.NameplateDebuffs.maxFrameCount = math.max(1, math.floor(npW / (auraSize + 3)))
+				frame.NameplateDebuffs:ClearAllPoints()
+				frame.NameplateDebuffs:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, debuffOffsetY)
 			end
 			if frame.TargetIndicator then
 				if hlOn then
