@@ -1,4 +1,4 @@
-## Interface: 120105, 120107, 16001
+## Interface: 120107, 120200, 16001
 ## Title: oUF: |cffff8000Brun|r Forever
 ## Author: Bruners
 ## Version: @project-version@
@@ -19,3 +19,4 @@ oUF_BrunOptions.lua
 oUF_BrunClickCast.lua
 oUF_Brun.lua
 oUF_BrunRaid.lua
+oUF_BrunNameplates.lua

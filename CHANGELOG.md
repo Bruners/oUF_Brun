@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.5.0
+
+### Added
+- **Optional Nameplates (`oUF_BrunNameplates.lua`, `/brun` → Nameplates)**: Added off-by-default world nameplate support (`oUF:SpawnNamePlates`) styled to match `oUF_Brun` HUD frames — sharing LibSharedMedia-3.0 bar textures, fonts, opacity, border size, smooth transitions, health prediction, threat health coloring, compact castbars (spell icons, uninterruptible shields, and enemy interruptible castbar glow), non-clickable player debuffs, crisp white Target / gold Focus highlight borders, secret-value safe non-target opacity dimming (`SetAlphaFromBoolean`), and raid/classification/quest badges.
+
+### Changed & Fixed
+- **oUF `14.3.2` Combat Visibility Compatibility**: Replaced `[group:raid]` / `[group:party]` macro conditionals in `oUF_Brun.lua` and `oUF_BrunRaid.lua` with combat-safe unit-existence conditionals (`[@raid1,exists]` / `[@party1,exists]`).
+- **Retail `12.2.0` TOC Support**: Updated `## Interface:` in `oUF_Brun.toc` to `120107, 120200, 16001` (matching oUF `14.3.2`).
+
 ## v2.4.0
 
 ### Added

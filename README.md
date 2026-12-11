@@ -1,6 +1,6 @@
 # oUF: Brun Forever (`oUF_Brun`)
 
-Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** for **WoW Forever** and **Retail** (`Interface: 120105, 120107, 16001`).
+Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** for **WoW Forever** and **Retail** (`Interface: 120107, 120200, 16001`).
 
 ## Features
 - **Unit Frames**: Player, Target, Target of Target (`ToT`), Target of Target's Target (`ToToT`), Pet, Focus, Focus Target, Boss `1–5`, Arena `1–5`, Party (`1–4` + Party Pets + Party Targets), an optional 8-group compact Raid grid, plus toggleable **Mana Regen / 5-Second Rule** and **Energy Tick** sparks.
@@ -11,6 +11,8 @@ Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** fo
 - **Party & Raid**:
   - Dedicated **Party Pets** controls with live `Below` / `Right` / `Left` anchoring, live `Width × Height` steppers, live dual-axis **X Gap & Y Offset** sliders (`-40..60 px` / `-40..40 px`), and live `Name` / `Health` / `Threat` display toggles.
   - Optional crisp white **Target** & gold **Focus** highlight borders across Party, Party Pets, and Raid frames.
+- **Nameplates (`oUF_BrunNameplates.lua`, optional)**:
+  - Off-by-default world nameplates (`oUF:SpawnNamePlates`) matching `oUF_Brun`'s flat frame style, with live `/brun` → **Nameplates** controls for level, health %, threat coloring, Target/Focus highlight borders, width/height, player debuffs, castbars (with shield & interruptible glow), and non-target opacity dimming.
 - **Click-Casting (`oUF_BrunClickCast.lua`)**:
   - Optional per-class HealKit-style click bindings on Party, Party Pets, and Raid frames (with optional expansion to `Player`, `Target`, and `Focus`), supporting `Left`, `Right`, `Middle`, `Btn 4`, `Btn 5` + single or combo modifiers (`Shift`, `Ctrl`, `Alt`, `Ctrl+Shift`, `Alt+Shift`, `Alt+Ctrl`), **`Custom Macro...`** scripts, and automatic conflict resolution.
   - Preserves Blizzard's unit menu (`Whisper`, `Uninvite`, `Trade`, `Inspect`) and targeting via secure fallback proxies.

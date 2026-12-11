@@ -1005,16 +1005,22 @@ local function PostCastInterrupted(element, _, _, interruptedBy)
 	end
 end
 
-local function CreateCastbar(self, anchor, yOffset, isPlayer)
+local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
+	local cbHeight = (cbOpts and cbOpts.height) or 14
+	local cbFontSize = (cbOpts and cbOpts.fontSize) or SMALL_FONT_SIZE
+	local isNP = (cbOpts and cbOpts.isNamePlate == true)
+
 	local cb = CreateFrame("StatusBar", nil, self)
 	cb:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, yOffset)
 	cb:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, yOffset)
 	ApplyBackdrop(cb)
-	cb:SetToplevel(true)
+	if not isNP then
+		cb:SetToplevel(true)
+	end
 	cb:SetStatusBarTexture(ns.GetStatusBarTexture and ns.GetStatusBarTexture("castbar") or TEXTURE)
 	if ns.TrackStatusBar then ns.TrackStatusBar(cb, "castbar") end
 	cb:SetStatusBarColor(castNormalColor:GetRGB())
-	cb:SetHeight(14)
+	cb:SetHeight(cbHeight)
 	cb.smoothing = smoothInterpolation
 	cb.timeToHold = 0.5
 	cb.isPlayerCastbar = isPlayer
@@ -1048,14 +1054,20 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbtime:SetTextColor(1, 1, 1)
 	cbtime:SetJustifyH("RIGHT")
 	cbtime:SetShadowOffset(1, -1)
-	cbtime:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbtime, SMALL_FONT_SIZE, "castbar") end
+	cbtime:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbtime, cbFontSize, "castbar") end
 	if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding and castTimeFormatter and Enum.DurationTextBindingProperty then
 		cbtime.binding = C_DurationUtil.CreateDurationTextBinding()
-		cbtime.binding:SetTextFormat("{} / {}", {
-			{ property = Enum.DurationTextBindingProperty.RemainingDuration, formatter = castTimeFormatter },
-			{ property = Enum.DurationTextBindingProperty.TotalDuration, formatter = castTimeFormatter },
-		})
+		if isNP then
+			cbtime.binding:SetTextFormat("{}", {
+				{ property = Enum.DurationTextBindingProperty.RemainingDuration, formatter = castTimeFormatter },
+			})
+		else
+			cbtime.binding:SetTextFormat("{} / {}", {
+				{ property = Enum.DurationTextBindingProperty.RemainingDuration, formatter = castTimeFormatter },
+				{ property = Enum.DurationTextBindingProperty.TotalDuration, formatter = castTimeFormatter },
+			})
+		end
 	end
 	cb.Time = cbtime
 
@@ -1064,8 +1076,8 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbdelay:SetTextColor(1, 0.35, 0.35)
 	cbdelay:SetJustifyH("RIGHT")
 	cbdelay:SetShadowOffset(1, -1)
-	cbdelay:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbdelay, SMALL_FONT_SIZE, "castbar") end
+	cbdelay:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbdelay, cbFontSize, "castbar") end
 	cb.Delay = cbdelay
 
 	local cbtext = cb:CreateFontString(nil, "OVERLAY")
@@ -1075,12 +1087,12 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer)
 	cbtext:SetTextColor(1, 1, 1)
 	cbtext:SetShadowOffset(1, -1)
 	cbtext:SetJustifyH("LEFT")
-	cbtext:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, SMALL_FONT_SIZE, "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(cbtext, SMALL_FONT_SIZE, "castbar") end
+	cbtext:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	if ns.TrackFontString then ns.TrackFontString(cbtext, cbFontSize, "castbar") end
 	cb.Text = cbtext
 
 	local iconHolder = CreateFrame("Frame", nil, cb)
-	iconHolder:SetSize(14, 14)
+	iconHolder:SetSize(cbHeight, cbHeight)
 	iconHolder:SetPoint("TOPRIGHT", cb, "TOPLEFT", -4, 0)
 	ApplyBackdrop(iconHolder)
 	iconHolder:SetShown(not ns.GetOptionsDB or ns.GetOptionsDB().showCastbarIcon ~= false)
@@ -2447,6 +2459,7 @@ do
 		ApplyBossSpacing()
 		if ns.ApplyArenaSpacing then ns.ApplyArenaSpacing() end
 		if ns.ApplyRaidLayout then ns.ApplyRaidLayout() end
+		if ns.ApplyNameplateSettings then ns.ApplyNameplateSettings() end
 		ApplyFaderSettings()
 		ApplyRangeAlpha()
 		ApplySmoothBars()
@@ -2696,7 +2709,7 @@ local function ToggleTestFrames(forceOff)
 			UnregisterStateDriver(partyGroup, "visibility")
 			partyGroup:Hide()
 		else
-			RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[group:raid] hide; [group:party] show; hide" or "[group:party] show; hide")
+			RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[@raid1,exists] hide; [@party1,exists] show; hide" or "[@party1,exists] show; hide")
 		end
 	end
 
@@ -4366,12 +4379,14 @@ ns.raidHeight = layout.raidHeight
 ns.defaultRaidPoint = oUF_Brun.Raid
 ns.smoothInterpolation = smoothInterpolation
 ns.ApplyBackdrop = ApplyBackdrop
+ns.ApplyEdgeBackdrop = ApplyEdgeBackdrop
 ns.ApplyBackdropBorderSize = ApplyBackdropBorderSize
 ns.PostUpdateBarColor = PostUpdateBarColor
 ns.PostUpdateThreat = PostUpdateThreat
 ns.ApplyThreatSettings = ApplyThreatSettings
 ns.UnitFrameOnEnter = UnitFrameOnEnter
 ns.UnitFrameOnLeave = UnitFrameOnLeave
+ns.CreateCastbar = CreateCastbar
 ns.CreateHealthPrediction = CreateHealthPrediction
 ns.CreateAuraWidget = CreateAuraWidget
 ns.RenderTestDebuffIcons = RenderTestDebuffIcons
@@ -4605,11 +4620,14 @@ local function SpawnFrames(self)
 		UnregisterStateDriver(partyGroup, "visibility")
 		partyGroup:Hide()
 	else
-		RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[group:raid] hide; [group:party] show; hide" or "[group:party] show; hide")
+		RegisterStateDriver(partyGroup, "visibility", hidePartyInRaid and "[@raid1,exists] hide; [@party1,exists] show; hide" or "[@party1,exists] show; hide")
 	end
 
 	if ns.SpawnRaidFrames then
 		ns.SpawnRaidFrames(self)
+	end
+	if ns.SpawnNameplates then
+		ns.SpawnNameplates(self)
 	end
 end
 

@@ -4,7 +4,7 @@ Apply these project rules when working in `oUF_Brun` (`.lua`, `.toc`, `.pkgmeta`
 
 ## Target Clients
 
-- Supported clients: **Retail** (`120105`, `120107`) and **Forever** (`16001`) only (`AllowLoadGameType: standard, camelot`).
+- Supported clients: **Retail** (`120107`, `120200`) and **Forever** (`16001`) only (`AllowLoadGameType: standard, camelot`).
 - Classic progression (`classic`) is out of scope unless explicitly requested.
 - Maintain a single multi-interface TOC (`oUF_Brun.toc`, CurseForge project `1795110`).
 
@@ -15,6 +15,7 @@ Apply these project rules when working in `oUF_Brun` (`.lua`, `.toc`, `.pkgmeta`
 - `oUF_BrunClickCast.lua` — click-cast bindings
 - `oUF_Brun.lua` — core oUF 14.3+ layout, unit frames, fader, portraits, castbars, auras
 - `oUF_BrunRaid.lua` — raid frames
+- `oUF_BrunNameplates.lua` — optional world nameplates (`oUF:SpawnNamePlates`)
 - SavedVariables: `oUF_BrunDB`; RequiredDeps: `oUF`; OptionalDeps/embeds managed via `embeds.xml` + `.pkgmeta`.
 
 ## Code & Packaging Invariants

@@ -632,7 +632,7 @@ function ns.ToggleRaidTestFrames(testModeActive)
 
 	local maxGroups = GetRaidGridConfig()
 	local raidInParty = ns.GetOptionsDB and (ns.GetOptionsDB().raidInParty == true) or false
-	local raidVis = raidInParty and "custom [group:raid] show; [group:party] show; hide" or "custom [group:raid] show; hide"
+	local raidVis = raidInParty and "custom [@raid1,exists] show; [@party1,exists] show; hide" or "custom [@raid1,exists] show; hide"
 	local raidAnchor = _G.oUF_BrunRaidAnchor
 	for i = 1, maxGroups do
 		local header = spawnedRaidHeaders[i] or _G["oUF_BrunRaid" .. i]
@@ -689,7 +689,7 @@ function ns.SpawnRaidFrames(self)
 	local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
 	local sortByRole = (opts.raidSortByRole == true)
 	local raidInParty = (opts.raidInParty == true)
-	local raidVis = raidInParty and "custom [group:raid] show; [group:party] show; hide" or "custom [group:raid] show; hide"
+	local raidVis = raidInParty and "custom [@raid1,exists] show; [@party1,exists] show; hide" or "custom [@raid1,exists] show; hide"
 
 	ns.UpdateBlizzardRaidFramesVisibility()
 	local cols = math.min(perRow, maxGroups)

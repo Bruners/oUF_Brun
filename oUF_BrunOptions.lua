@@ -59,6 +59,17 @@ local DEFAULT_OPTIONS = {
 	raidMaxGroups = 8,
 	raidSpacingX = 5,
 	raidSpacingY = 3,
+	enableNameplates = false,
+	nameplateCastBar = true,
+	nameplateShowDebuffs = true,
+	nameplateShowLevel = true,
+	nameplateShowHealth = true,
+	nameplateColorThreat = true,
+	nameplateTargetHighlight = true,
+	nameplateWidth = 136,
+	nameplateHeight = 14,
+	nameplateAuraSize = 18,
+	nameplateNonTargetAlpha = 0.75,
 	enableClickCast = false,
 	clickCastPlayer = false,
 	clickCastTarget = false,
@@ -580,6 +591,12 @@ function ns.GetInterruptCastGlowThickness()
 	local t = tonumber(ns.GetOptionsDB().interruptCastGlowThickness)
 	if not t then return 2 end
 	return math.max(1, math.min(3, math.floor(t + 0.5)))
+end
+
+function ns.GetNameplateNonTargetAlpha()
+	local a = tonumber(ns.GetOptionsDB().nameplateNonTargetAlpha)
+	if not a then return 0.75 end
+	return math.max(0.30, math.min(1.00, math.floor(a * 20 + 0.5) / 20))
 end
 
 function ns.GetInterruptCastGlowColorRGB()
@@ -1414,6 +1431,9 @@ local SIZE_LIMITS = {
 	targetAuraSize = { min = 12, max = 40, def = 23 },
 	focusAuraSize = { min = 12, max = 40, def = 20 },
 	partyAuraSize = { min = 12, max = 40, def = 19 },
+	nameplateWidth = { min = 80, max = 260, def = 136 },
+	nameplateHeight = { min = 8, max = 32, def = 14 },
+	nameplateAuraSize = { min = 12, max = 30, def = 18 },
 }
 
 function ns.GetSize(key)
@@ -1600,6 +1620,13 @@ local LIVE_OPTIONS = {
 	raidGroupsPerRow = true,
 	raidSpacingX = true,
 	raidSpacingY = true,
+	nameplateShowLevel = true,
+	nameplateShowHealth = true,
+	nameplateColorThreat = true,
+	nameplateTargetHighlight = true,
+	nameplateWidth = true,
+	nameplateHeight = true,
+	nameplateNonTargetAlpha = true,
 	rangeAlpha = true,
 	enableManaRegenSpark = true,
 	enableEnergyTickSpark = true,
@@ -1645,6 +1672,11 @@ local TAB_OPTION_KEYS = {
 		"showRaidFrames", "raidInParty", "hideCompactRaidManager", "raidShowPrivateAuras",
 		"raidShowHoTs", "raidSortByRole", "raidGroupsPerRow", "raidMaxGroups",
 		"raidSpacingX", "raidSpacingY",
+	},
+	nameplates = {
+		"enableNameplates", "nameplateCastBar", "nameplateShowDebuffs",
+		"nameplateShowLevel", "nameplateShowHealth", "nameplateColorThreat", "nameplateTargetHighlight",
+		"nameplateWidth", "nameplateHeight", "nameplateAuraSize", "nameplateNonTargetAlpha",
 	},
 	clickcast = {
 		"enableClickCast", "clickCastPlayer", "clickCastTarget", "clickCastFocus", "clickCastTooltip",
@@ -2851,7 +2883,7 @@ function ns.ToggleConfigGUI()
 		dropdownCloseOverlay:Show()
 	end
 
-	-- Build 11 category pages
+	-- Build 12 category pages
 	local tabs = {
 		{ id = "general", label = "General" },
 		{ id = "frames", label = "Unit Frames" },
@@ -2859,6 +2891,7 @@ function ns.ToggleConfigGUI()
 		{ id = "auras", label = "Auras & Casts" },
 		{ id = "party", label = "Party" },
 		{ id = "raid", label = "Raid" },
+		{ id = "nameplates", label = "Nameplates" },
 		{ id = "clickcast", label = "Click-Cast" },
 		{ id = "colors", label = "Colors" },
 		{ id = "threat", label = "Aggro & Threat" },
@@ -2899,8 +2932,8 @@ function ns.ToggleConfigGUI()
 		pages[tab.id] = page
 
 		local tbtn = CreateFrame("Button", nil, sidebar)
-		tbtn:SetPoint("TOPLEFT", 6, -(10 + (i - 1) * 26))
-		tbtn:SetPoint("TOPRIGHT", -6, -(10 + (i - 1) * 26))
+		tbtn:SetPoint("TOPLEFT", 6, -(10 + (i - 1) * 24))
+		tbtn:SetPoint("TOPRIGHT", -6, -(10 + (i - 1) * 24))
 		tbtn:SetHeight(22)
 
 		local bg = tbtn:CreateTexture(nil, "BACKGROUND")
@@ -4239,6 +4272,186 @@ function ns.ToggleConfigGUI()
 			end
 			raidGapXSlider:SetValueSilent(ns.GetRaidSpacingX())
 			raidGapYSlider:SetValueSilent(ns.GetRaidSpacingY())
+		end
+	end
+
+	-- Page 7: Nameplates
+	do
+		local p = pages.nameplates
+		local card1 = CreateCard(p, "Nameplates", 208, 6)
+		CreateToggleRow(card1, {
+			key = "enableNameplates",
+			label = "Enable oUF_Brun Nameplates",
+			tip = "Replace Blizzard world nameplates with oUF_Brun styled health & cast bars. Requires Reload UI.",
+		}, 1)
+		CreateToggleRow(card1, {
+			key = "nameplateCastBar",
+			label = "Show Castbar (with Interrupt Glow & Shield)",
+			tip = "Display castbars beneath nameplates with spell icons, uninterruptible shield cues, and enemy interruptible glows.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 2)
+		CreateToggleRow(card1, {
+			key = "nameplateShowDebuffs",
+			label = "Show Player Debuffs Above Nameplates",
+			tip = "Show debuffs you cast above enemy nameplates.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 3)
+		CreateToggleRow(card1, {
+			key = "nameplateShowLevel",
+			label = "Show Unit Level",
+			tip = "Include difficulty-colored unit level before the unit name on nameplates.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 4)
+		CreateToggleRow(card1, {
+			key = "nameplateShowHealth",
+			label = "Show Health Percentage",
+			tip = "Display health percentage text on the right side of nameplate health bars.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 5)
+		CreateToggleRow(card1, {
+			key = "nameplateColorThreat",
+			label = "Color Health Bar by Threat",
+			tip = "Color enemy nameplate health bars according to your current threat status.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 6)
+		CreateToggleRow(card1, {
+			key = "nameplateTargetHighlight",
+			label = "Target & Focus Highlight Borders",
+			tip = "Show crisp white (Target) and gold (Focus) highlight borders around matching nameplates.",
+			dependsOn = "enableNameplates",
+			dependsLabel = "Enable oUF_Brun Nameplates",
+		}, 7)
+
+		local card2 = CreateCard(p, "Sizing & Opacity", 150, 220)
+		local npStepperRefreshers = {}
+
+		local function CreateNpStepper(labelTxt, key, xLbl, xCtrl, yOff, normalStep, shiftStep)
+			local lim = ns.GetSizeLimits(key)
+			local lbl = card2:CreateFontString(nil, "OVERLAY")
+			lbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			lbl:SetPoint("TOPLEFT", xLbl, -(yOff + 3))
+			lbl:SetTextColor(0.92, 0.92, 0.95)
+			lbl:SetText(labelTxt)
+
+			local wrap = CreateFrame("Frame", nil, card2)
+			wrap:SetSize(84, 20)
+			wrap:SetPoint("TOPLEFT", xCtrl, -yOff)
+			wrap:EnableMouseWheel(true)
+
+			local minus = CreateActionButton(wrap, "-", 20, 20, nil)
+			minus:SetPoint("LEFT", 0, 0)
+
+			local valFs = wrap:CreateFontString(nil, "OVERLAY")
+			valFs:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+			valFs:SetWidth(40)
+			valFs:SetPoint("CENTER", 0, 0)
+			valFs:SetJustifyH("CENTER")
+			valFs:SetTextColor(1, 0.84, 0.45)
+
+			local plus = CreateActionButton(wrap, "+", 20, 20, nil)
+			plus:SetPoint("RIGHT", 0, 0)
+
+			local ctrlEnabled = true
+			local function RefreshStepper()
+				valFs:SetText(tostring(ns.GetSize(key)))
+			end
+
+			local function StepBy(delta)
+				if not ctrlEnabled then return end
+				local cur = ns.GetSize(key)
+				local nxt = math.max(lim.min, math.min(lim.max, cur + delta))
+				if nxt ~= cur then
+					OnOptionChanged(key, nxt)
+					RefreshStepper()
+				end
+			end
+
+			minus:SetScript("OnClick", function()
+				StepBy(-(IsShiftKeyDown() and shiftStep or normalStep))
+			end)
+			plus:SetScript("OnClick", function()
+				StepBy(IsShiftKeyDown() and shiftStep or normalStep)
+			end)
+			wrap:SetScript("OnMouseWheel", function(_, delta)
+				local s = IsShiftKeyDown() and shiftStep or 1
+				StepBy(delta > 0 and s or -s)
+			end)
+
+			local function ShowTip(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(string.format("%s (%d - %d px, Default: %d px)", labelTxt, lim.min, lim.max, lim.def), 1, 0.82, 0)
+				GameTooltip:AddLine(string.format("Click: +/-%d px  |  Shift-Click: +/-%d px  |  Scroll: +/-1 px", normalStep, shiftStep), 0.85, 0.85, 0.9, true)
+				if LIVE_OPTIONS[key] then
+					GameTooltip:AddLine("Applies immediately out of combat.", 0.35, 0.85, 0.45)
+				else
+					GameTooltip:AddLine("Requires Reload UI to apply.", 0.65, 0.65, 0.7)
+				end
+				GameTooltip:Show()
+			end
+			local function HideTip() GameTooltip:Hide() end
+			minus:HookScript("OnEnter", ShowTip)
+			minus:HookScript("OnLeave", HideTip)
+			plus:HookScript("OnEnter", ShowTip)
+			plus:HookScript("OnLeave", HideTip)
+
+			table.insert(dependentControls, {
+				dependsOn = "enableNameplates",
+				setEnabled = function(en)
+					ctrlEnabled = en
+					local a = en and 1 or 0.42
+					lbl:SetAlpha(a)
+					wrap:SetAlpha(a)
+					wrap:EnableMouseWheel(en)
+				end,
+			})
+			table.insert(npStepperRefreshers, RefreshStepper)
+			RefreshStepper()
+		end
+
+		CreateNpStepper("Width", "nameplateWidth", 14, 100, 34, 4, 10)
+		CreateNpStepper("Height", "nameplateHeight", 214, 294, 34, 1, 4)
+		CreateNpStepper("Debuff Size", "nameplateAuraSize", 14, 100, 62, 1, 4)
+
+		local npSizeNote = card2:CreateFontString(nil, "OVERLAY")
+		npSizeNote:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		npSizeNote:SetPoint("TOPLEFT", 214, -66)
+		npSizeNote:SetPoint("TOPRIGHT", -14, -66)
+		npSizeNote:SetJustifyH("LEFT")
+		npSizeNote:SetTextColor(0.62, 0.62, 0.68)
+		npSizeNote:SetText("Width & Height apply live out of combat.")
+
+		local nonTargetSlider = CreateFlatSlider(card2, {
+			label = "Non-Target Opacity",
+			yOffset = 90,
+			minVal = 0.30,
+			maxVal = 1.00,
+			step = 0.05,
+			minText = "30%",
+			maxText = "100%",
+			formatVal = function(v) return math.floor(v * 100 + 0.5) .. "%" end,
+			tip = "Opacity of world nameplates that are not your current target (100% disables dimming).",
+			disabledTip = "Requires 'Enable oUF_Brun Nameplates' to be enabled.",
+			onChanged = function(v)
+				OnOptionChanged("nameplateNonTargetAlpha", v)
+			end,
+		})
+		table.insert(dependentControls, {
+			dependsOn = "enableNameplates",
+			setEnabled = function(en)
+				nonTargetSlider:SetEnabledState(en)
+			end,
+		})
+
+		pageRefreshers.nameplates = function()
+			for _, fn in ipairs(npStepperRefreshers) do
+				fn()
+			end
+			nonTargetSlider:SetValueSilent(ns.GetNameplateNonTargetAlpha())
 		end
 	end
 
