@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.5.1
+
+### Added
+- **Live Nameplate Font Size (`/brun` → Nameplates)**: Added a live **Font Size** (`7–24 px`, default `10`) stepper (`nameplateFontSize`) scaling nameplate unit names, health %, and castbar text without reloading, while dynamically offsetting player debuffs above taller name text and preserving size across LibSharedMedia font/outline updates.
+
 ## v2.5.0
 
 ### Added
