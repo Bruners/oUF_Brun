@@ -1464,6 +1464,134 @@ function ns.TrackBarTexture(tex, category)
 	return tex
 end
 
+do
+	local FALLBACK_ALPHABETS = {
+		{ alphabet = "korean", defaultFile = "Fonts\\2002.ttf" },
+		{ alphabet = "simplifiedchinese", defaultFile = "Fonts\\ARKai_T.ttf" },
+		{ alphabet = "traditionalchinese", defaultFile = "Fonts\\blei00d.TTF" },
+		{ alphabet = "russian", defaultFile = "Fonts\\FRIZQT___CYR.TTF" },
+	}
+	local resolvedAlphabetFiles
+	local fontFamilyCache = {}
+	local fontFamilySeq = 0
+
+	local function ResolveAlphabetFiles()
+		if resolvedAlphabetFiles then return resolvedAlphabetFiles end
+		resolvedAlphabetFiles = {}
+		local baseFont = _G.GameFontNormal
+		for _, entry in ipairs(FALLBACK_ALPHABETS) do
+			local file = entry.defaultFile
+			if baseFont and baseFont.GetFontObjectForAlphabet then
+				local ok, sub = pcall(baseFont.GetFontObjectForAlphabet, baseFont, entry.alphabet)
+				if ok and sub and sub.GetFont then
+					local ok2, subFile = pcall(sub.GetFont, sub)
+					if ok2 and type(subFile) == "string" and subFile ~= "" then
+						file = subFile
+					end
+				end
+			end
+			resolvedAlphabetFiles[entry.alphabet] = file
+		end
+		return resolvedAlphabetFiles
+	end
+
+	local function BuildFontFamily(romanFile, sz, fl)
+		if not _G.CreateFontFamily then return nil end
+		local key = romanFile .. "|" .. sz .. "|" .. fl
+		if fontFamilyCache[key] ~= nil then
+			return fontFamilyCache[key] or nil
+		end
+		local alts = ResolveAlphabetFiles()
+		local members = {
+			{ alphabet = "roman", file = romanFile, height = sz, flags = fl },
+			{ alphabet = "korean", file = alts.korean, height = sz, flags = fl },
+			{ alphabet = "simplifiedchinese", file = alts.simplifiedchinese, height = sz, flags = fl },
+			{ alphabet = "traditionalchinese", file = alts.traditionalchinese, height = sz, flags = fl },
+			{ alphabet = "russian", file = alts.russian, height = sz, flags = fl },
+		}
+		fontFamilySeq = fontFamilySeq + 1
+		local ok, ff = pcall(_G.CreateFontFamily, "oUF_BrunFontFamily" .. fontFamilySeq, members)
+		if not ok or not ff then
+			fontFamilyCache[key] = false
+			return nil
+		end
+		if ff.GetFontObjectForAlphabet then
+			local okSub, romanObj = pcall(ff.GetFontObjectForAlphabet, ff, "roman")
+			if okSub and romanObj and romanObj.GetFont then
+				local okFont, loadedFile = pcall(romanObj.GetFont, romanObj)
+				if not okFont or not loadedFile or loadedFile == "" then
+					fontFamilyCache[key] = false
+					return nil
+				end
+			end
+		end
+		if ff.SetTextColor then
+			pcall(ff.SetTextColor, ff, 1, 1, 1, 1)
+		end
+		fontFamilyCache[key] = ff
+		return ff
+	end
+
+	function ns.SetFontWithFallback(fs, fontPath, size, flags)
+		if not fs or IsObjectForbidden(fs) then return false end
+		local sz = math.max(7, math.floor((tonumber(size) or 12) + 0.5))
+		local fl = type(flags) == "string" and flags or ""
+		local fp = (type(fontPath) == "string" and fontPath ~= "") and fontPath or DEFAULT_FONT
+
+		local r, g, b, a
+		if fs.GetTextColor then
+			local ok, cr, cg, cb, ca = pcall(fs.GetTextColor, fs)
+			if ok and not issecretvalue(cr) and not issecretvalue(cg) and not issecretvalue(cb) and not issecretvalue(ca) then
+				r, g, b, a = cr, cg, cb, ca
+			end
+		end
+		local sx, sy, sr, sg, sb, sa
+		if fs.GetShadowOffset then
+			local ok, ox, oy = pcall(fs.GetShadowOffset, fs)
+			if ok and type(ox) == "number" and type(oy) == "number" and not issecretvalue(ox) and not issecretvalue(oy) then
+				sx, sy = ox, oy
+			end
+		end
+		if sx and sy and (sx ~= 0 or sy ~= 0) and fs.GetShadowColor then
+			local ok, cr, cg, cb, ca = pcall(fs.GetShadowColor, fs)
+			if ok and not issecretvalue(cr) and not issecretvalue(cg) and not issecretvalue(cb) and not issecretvalue(ca) then
+				sr, sg, sb, sa = cr, cg, cb, ca
+			end
+		end
+
+		if _G.CreateFontFamily and fs.SetFontObject then
+			local ff = BuildFontFamily(fp, sz, fl)
+			if not ff and fp ~= DEFAULT_FONT then
+				ff = BuildFontFamily(DEFAULT_FONT, sz, fl)
+			end
+			if ff then
+				local ok = pcall(fs.SetFontObject, fs, ff)
+				if ok then
+					if r and g and b and a and a > 0 and fs.SetTextColor then
+						pcall(fs.SetTextColor, fs, r, g, b, a)
+					end
+					if sx and sy and (sx ~= 0 or sy ~= 0) and fs.SetShadowOffset then
+						pcall(fs.SetShadowOffset, fs, sx, sy)
+						if sr and sg and sb and sa and fs.SetShadowColor then
+							pcall(fs.SetShadowColor, fs, sr, sg, sb, sa)
+						end
+					end
+					return true
+				end
+			end
+		end
+
+		if fs.SetFont then
+			local ok, applied = pcall(fs.SetFont, fs, fp, sz, fl)
+			if ok and not applied and fp ~= DEFAULT_FONT then
+				ok, applied = pcall(fs.SetFont, fs, DEFAULT_FONT, sz, fl)
+			end
+			return ok and applied
+		end
+		return false
+	end
+end
+
 function ns.TrackFontString(fs, baseSize, category)
 	if fs then
 		trackedFontStrings[fs] = {
@@ -1529,15 +1657,12 @@ function ns.ApplyMedia()
 		end
 	end
 	for fs, info in pairs(trackedFontStrings) do
-		if not IsObjectForbidden(fs) and fs.SetFont then
+		if not IsObjectForbidden(fs) then
 			local baseSize = type(info) == "table" and info.size or info
 			local cat = type(info) == "table" and info.category or "default"
 			local fPath = fontByCat[cat] or fontByCat.default
 			local sz = math.max(7, (baseSize or 12) + offset)
-			local ok, applied = pcall(fs.SetFont, fs, fPath, sz, flags)
-			if ok and not applied then
-				pcall(fs.SetFont, fs, DEFAULT_FONT, sz, flags)
-			end
+			ns.SetFontWithFallback(fs, fPath, sz, flags)
 		end
 	end
 
@@ -5937,7 +6062,7 @@ function ns.ToggleConfigGUI()
 		local card1 = CreateCard(p, "Profile Management", 132, 6)
 
 		local charLbl = card1:CreateFontString(nil, "OVERLAY")
-		charLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		ns.SetFontWithFallback(charLbl, FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
 		charLbl:SetPoint("TOPLEFT", 14, -33)
 		charLbl:SetTextColor(0.65, 0.65, 0.72)
 

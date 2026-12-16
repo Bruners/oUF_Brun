@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.2
+
+### Fixed
+- **Multi-Alphabet Font Fallback (`CreateFontFamily`)**: Added cached `ns.SetFontWithFallback` across unit frames, raid frames, nameplates, castbars, and Profiles so Cyrillic, Korean, and Chinese names render with Blizzard's native alphabet fonts instead of blank squares (`□□□`) while preserving `Accidental Presidency` (or chosen LibSharedMedia fonts) for Latin text.
+- **Nameplate Height Reset on Window Resize**: Hooked `NamePlateDriverFrame.UpdateNamePlateSize` (`UpdateNamePlateOptions` fallback) and `DISPLAY_SIZE_CHANGED` / `UI_SCALE_CHANGED` / `PLAYER_ENTERING_WORLD` to immediately reapply configured nameplate width/height (deferred safely until `PLAYER_REGEN_ENABLED` during combat).
+
 ## v2.5.1
 
 ### Added

@@ -94,6 +94,20 @@ end
 -- Compact 8-Group Raid Unit Style
 --===================================================--
 
+local function SetRaidFont(fs, category, baseSize)
+	local fontPath = ns.GetFontPath and ns.GetFontPath(category) or FONT
+	local fontSize = math.max(7, baseSize + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0))
+	local fontFlags = ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE"
+	if ns.SetFontWithFallback then
+		ns.SetFontWithFallback(fs, fontPath, fontSize, fontFlags)
+	elseif fs and fs.SetFont then
+		fs:SetFont(fontPath, fontSize, fontFlags)
+	end
+	if ns.TrackFontString then
+		ns.TrackFontString(fs, baseSize, category)
+	end
+end
+
 local function CreateRaidStyle(self)
 	self:SetScript("OnEnter", ns.UnitFrameOnEnter)
 	self:SetScript("OnLeave", ns.UnitFrameOnLeave)
@@ -144,8 +158,7 @@ local function CreateRaidStyle(self)
 	hp.bg = hpbg
 
 	local hpp = hp:CreateFontString(nil, "OVERLAY")
-	hpp:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(hpp, RAID_FONT_SIZE, "health") end
+	SetRaidFont(hpp, "health", RAID_FONT_SIZE)
 	hpp:SetPoint("RIGHT", -1, 0)
 	hpp:SetTextColor(1, 1, 1)
 	hp.value = hpp
@@ -227,8 +240,7 @@ local function CreateRaidStyle(self)
 	name:SetPoint("RIGHT", hpp, "LEFT", -4, 0)
 	name:SetWordWrap(false)
 	name:SetJustifyH("LEFT")
-	name:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(name, RAID_FONT_SIZE, "health") end
+	SetRaidFont(name, "health", RAID_FONT_SIZE)
 	self.Name = name
 	self:Tag(name, "[brunraid_name][afkdnd]")
 
@@ -483,8 +495,7 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	ppbg:SetVertexColor(pr, pg, pb, 0.3)
 
 	local statusStr = hp:CreateFontString(nil, "OVERLAY")
-	statusStr:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(statusStr, RAID_FONT_SIZE, "health") end
+	SetRaidFont(statusStr, "health", RAID_FONT_SIZE)
 	statusStr:SetPoint("RIGHT", -1, 0)
 	if statusTxt then
 		statusStr:SetText(statusTxt)
@@ -495,8 +506,7 @@ local function BuildRaidTestDummy(parent, groupIdx, memberIdx)
 	end
 
 	local nameStr = hp:CreateFontString(nil, "OVERLAY")
-	nameStr:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, math.max(7, RAID_FONT_SIZE + (ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0)), ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE")
-	if ns.TrackFontString then ns.TrackFontString(nameStr, RAID_FONT_SIZE, "health") end
+	SetRaidFont(nameStr, "health", RAID_FONT_SIZE)
 	nameStr:SetPoint("LEFT", 2, 0)
 	nameStr:SetPoint("RIGHT", statusStr, "LEFT", -4, 0)
 	nameStr:SetJustifyH("LEFT")

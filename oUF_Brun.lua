@@ -1005,6 +1005,14 @@ local function PostCastInterrupted(element, _, _, interruptedBy)
 	end
 end
 
+local function SetFontSafe(fs, fontPath, sz, flags)
+	if ns.SetFontWithFallback then
+		ns.SetFontWithFallback(fs, fontPath, sz, flags)
+	elseif fs and fs.SetFont then
+		fs:SetFont(fontPath, sz, flags)
+	end
+end
+
 local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
 	local cbHeight = (cbOpts and cbOpts.height) or 14
 	local cbFontSize = (cbOpts and cbOpts.fontSize) or SMALL_FONT_SIZE
@@ -1042,7 +1050,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
 		cb.SafeZone = safezone
 
 		local latency = cb:CreateFontString(nil, "OVERLAY")
-		latency:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, math.max(8, SMALL_FONT_SIZE - 3), "OUTLINE")
+		SetFontSafe(latency, ns.GetFontPath and ns.GetFontPath("castbar") or FONT, math.max(8, SMALL_FONT_SIZE - 3), "OUTLINE")
 		if ns.TrackFontString then ns.TrackFontString(latency, math.max(8, SMALL_FONT_SIZE - 3), "castbar") end
 		latency:SetPoint("BOTTOMRIGHT", safezone, "BOTTOMRIGHT", -1, 0)
 		latency:SetTextColor(0.8, 0.8, 0.8, 0.85)
@@ -1054,7 +1062,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
 	cbtime:SetTextColor(1, 1, 1)
 	cbtime:SetJustifyH("RIGHT")
 	cbtime:SetShadowOffset(1, -1)
-	cbtime:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	SetFontSafe(cbtime, ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
 	if ns.TrackFontString then ns.TrackFontString(cbtime, cbFontSize, "castbar") end
 	if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding and castTimeFormatter and Enum.DurationTextBindingProperty then
 		cbtime.binding = C_DurationUtil.CreateDurationTextBinding()
@@ -1076,7 +1084,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
 	cbdelay:SetTextColor(1, 0.35, 0.35)
 	cbdelay:SetJustifyH("RIGHT")
 	cbdelay:SetShadowOffset(1, -1)
-	cbdelay:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	SetFontSafe(cbdelay, ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
 	if ns.TrackFontString then ns.TrackFontString(cbdelay, cbFontSize, "castbar") end
 	cb.Delay = cbdelay
 
@@ -1087,7 +1095,7 @@ local function CreateCastbar(self, anchor, yOffset, isPlayer, cbOpts)
 	cbtext:SetTextColor(1, 1, 1)
 	cbtext:SetShadowOffset(1, -1)
 	cbtext:SetJustifyH("LEFT")
-	cbtext:SetFont(ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
+	SetFontSafe(cbtext, ns.GetFontPath and ns.GetFontPath("castbar") or FONT, cbFontSize, "OUTLINE")
 	if ns.TrackFontString then ns.TrackFontString(cbtext, cbFontSize, "castbar") end
 	cb.Text = cbtext
 
@@ -3530,7 +3538,7 @@ local UnitSpecific = {
 		altPower.PostUpdateColor = PostUpdateBarColor
 
 		local altText = altPower:CreateFontString(nil, "OVERLAY")
-		altText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+		SetFontSafe(altText, ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
 		if ns.TrackFontString then ns.TrackFontString(altText, SMALL_FONT_SIZE, "power") end
 		altText:SetPoint("CENTER")
 		altText:SetTextColor(1, 1, 1)
@@ -3630,7 +3638,7 @@ local UnitSpecific = {
 			end
 
 			local addText = addPower:CreateFontString(nil, "OVERLAY")
-			addText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+			SetFontSafe(addText, ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
 			if ns.TrackFontString then ns.TrackFontString(addText, SMALL_FONT_SIZE, "power") end
 			addText:SetPoint("CENTER")
 			addText:SetTextColor(1, 1, 1)
@@ -3675,7 +3683,7 @@ local UnitSpecific = {
 			stagger.PostUpdateColor = PostUpdateBarColor
 
 			local staggerText = stagger:CreateFontString(nil, "OVERLAY")
-			staggerText:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
+			SetFontSafe(staggerText, ns.GetFontPath and ns.GetFontPath("power") or FONT, SMALL_FONT_SIZE, "OUTLINE")
 			if ns.TrackFontString then ns.TrackFontString(staggerText, SMALL_FONT_SIZE, "power") end
 			staggerText:SetPoint("CENTER")
 			staggerText:SetTextColor(1, 1, 1)
@@ -4217,7 +4225,7 @@ local function Shared(self, unit, isSingle)
 	hp.bg = hpbg
 
 	local hpp = hp:CreateFontString(nil, "OVERLAY")
-	hpp:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
+	SetFontSafe(hpp, ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
 	if ns.TrackFontString then ns.TrackFontString(hpp, fontSize, "health") end
 	hpp:SetPoint("RIGHT", -1, 0)
 	hpp:SetTextColor(1, 1, 1)
@@ -4250,7 +4258,7 @@ local function Shared(self, unit, isSingle)
 
 		if unit ~= "pet" then
 			local ppp = pp:CreateFontString(nil, "OVERLAY")
-			ppp:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
+			SetFontSafe(ppp, ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
 			if ns.TrackFontString then ns.TrackFontString(ppp, fontSize, "power") end
 			ppp:SetPoint("RIGHT", -1, 0)
 			ppp:SetTextColor(1, 1, 1)
@@ -4263,7 +4271,7 @@ local function Shared(self, unit, isSingle)
 				info:SetPoint("RIGHT", ppp, "LEFT", -4, 0)
 				info:SetWordWrap(false)
 				info:SetJustifyH("LEFT")
-				info:SetFont(ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
+				SetFontSafe(info, ns.GetFontPath and ns.GetFontPath("power") or FONT, fontSize, "OUTLINE")
 				if ns.TrackFontString then ns.TrackFontString(info, fontSize, "power") end
 				info:SetTextColor(1, 1, 1)
 				self.Info = info
@@ -4343,7 +4351,7 @@ local function Shared(self, unit, isSingle)
 	name:SetPoint("RIGHT", hpp, "LEFT", -4, 0)
 	name:SetWordWrap(false)
 	name:SetJustifyH("LEFT")
-	name:SetFont(ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
+	SetFontSafe(name, ns.GetFontPath and ns.GetFontPath("health") or FONT, fontSize, "OUTLINE")
 	if ns.TrackFontString then ns.TrackFontString(name, fontSize, "health") end
 	self.Name = name
 	local nameTag = "[NormalName] [afkdnd]"

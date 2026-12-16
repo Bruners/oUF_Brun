@@ -14,6 +14,8 @@ local TEXTURE = ns.GetStatusBarTexture and ns.GetStatusBarTexture() or ns.TEXTUR
 
 local nameplateDriver
 local pendingSizeUpdate = false
+local reapplyingSize = false
+local hookedBlizzardDriver = false
 local spawnedNameplates = {}
 local activeNameplates = {}
 
@@ -31,6 +33,18 @@ local function GetNameplateDims()
 	return npW, npH
 end
 
+local function ReapplyNameplateSize()
+	if not nameplateDriver or reapplyingSize then return end
+	if InCombatLockdown() then
+		pendingSizeUpdate = true
+		return
+	end
+	reapplyingSize = true
+	pendingSizeUpdate = false
+	nameplateDriver:SetSize(GetNameplateDims())
+	reapplyingSize = false
+end
+
 local function GetNameplateAuraSize()
 	return (ns.GetSize and ns.GetSize("nameplateAuraSize")) or 18
 end
@@ -44,8 +58,10 @@ local function ApplyFontStringSize(fs, baseSize, category, fontPath, fontFlags, 
 	if ns.TrackFontString then
 		ns.TrackFontString(fs, baseSize, category)
 	end
-	if fs.SetFont then
-		local sz = math.max(7, baseSize + fontOff)
+	local sz = math.max(7, baseSize + fontOff)
+	if ns.SetFontWithFallback then
+		ns.SetFontWithFallback(fs, fontPath, sz, fontFlags)
+	elseif fs.SetFont then
 		local ok, applied = pcall(fs.SetFont, fs, fontPath, sz, fontFlags)
 		if ok and not applied and FONT then
 			pcall(fs.SetFont, fs, FONT, sz, fontFlags)
@@ -212,15 +228,8 @@ oUF:RegisterStyle("BrunNameplate", CreateNameplateStyle)
 --===================================================--
 
 function ns.ApplyNameplateSettings()
-	local npW, npH = GetNameplateDims()
-	if nameplateDriver then
-		if InCombatLockdown() then
-			pendingSizeUpdate = true
-		else
-			pendingSizeUpdate = false
-			nameplateDriver:SetSize(npW, npH)
-		end
-	end
+	local npW = GetNameplateDims()
+	ReapplyNameplateSize()
 
 	local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
 	local showLevel = (opts.nameplateShowLevel ~= false)
@@ -307,11 +316,16 @@ function ns.SpawnNameplates(self)
 	nameplateDriver = self:SpawnNamePlates("oUF_BrunNameplate")
 
 	if nameplateDriver then
-		local npW, npH = GetNameplateDims()
-		if InCombatLockdown() then
-			pendingSizeUpdate = true
-		else
-			nameplateDriver:SetSize(npW, npH)
+		ReapplyNameplateSize()
+
+		if not hookedBlizzardDriver and _G.NamePlateDriverFrame then
+			if _G.NamePlateDriverFrame.UpdateNamePlateSize then
+				hooksecurefunc(_G.NamePlateDriverFrame, "UpdateNamePlateSize", ReapplyNameplateSize)
+				hookedBlizzardDriver = true
+			elseif _G.NamePlateDriverFrame.UpdateNamePlateOptions then
+				hooksecurefunc(_G.NamePlateDriverFrame, "UpdateNamePlateOptions", ReapplyNameplateSize)
+				hookedBlizzardDriver = true
+			end
 		end
 
 		nameplateDriver:SetAddedCallback(function(frame)
@@ -343,15 +357,19 @@ end
 local npWatcher = CreateFrame("Frame")
 npWatcher:RegisterEvent("PLAYER_TARGET_CHANGED")
 npWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+npWatcher:RegisterEvent("DISPLAY_SIZE_CHANGED")
+npWatcher:RegisterEvent("UI_SCALE_CHANGED")
+npWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 npWatcher:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_TARGET_CHANGED" then
 		for frame in pairs(activeNameplates) do
 			UpdateNameplateAlpha(frame)
 		end
+	elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+		ReapplyNameplateSize()
 	elseif event == "PLAYER_REGEN_ENABLED" then
-		if pendingSizeUpdate and nameplateDriver then
-			pendingSizeUpdate = false
-			nameplateDriver:SetSize(GetNameplateDims())
+		if pendingSizeUpdate then
+			ReapplyNameplateSize()
 		end
 	end
 end)
