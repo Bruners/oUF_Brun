@@ -4053,6 +4053,11 @@ local UnitSpecific = {
 		end
 
 		local badgeParent = self.BadgeOverlay or hp
+		local combat = badgeParent:CreateTexture(nil, "OVERLAY", nil, 7)
+		combat:SetSize(16, 16)
+		combat:SetPoint("CENTER", self.Power or self, "BOTTOMLEFT", -5, -2)
+		self.CombatIndicator = combat
+
 		local lfdrole = badgeParent:CreateTexture(nil, "OVERLAY", nil, 6)
 		lfdrole:SetSize(14, 14)
 		lfdrole:SetPoint("CENTER", self, "BOTTOMRIGHT", 1, 2)

@@ -162,6 +162,7 @@ local DEFAULT_OPTIONS = {
 	castBarFont = "",
 	fontOutline = "OUTLINE",
 	fontSizeOffset = 0,
+	fallbackFontSizeOffset = -2,
 	barAlpha = 0.8,
 	borderSize = 2,
 	smoothBars = true,
@@ -1293,6 +1294,12 @@ function ns.GetFontSizeOffset()
 	return math.max(-3, math.min(4, math.floor(off + 0.5)))
 end
 
+function ns.GetFallbackFontSizeOffset()
+	local n = tonumber(ns.GetOptionsDB().fallbackFontSizeOffset)
+	if not n then return -2 end
+	return math.max(-6, math.min(4, math.floor(n + 0.5)))
+end
+
 function ns.GetBarAlpha()
 	local a = tonumber(ns.GetOptionsDB().barAlpha)
 	if not a then return 0.8 end
@@ -1495,19 +1502,19 @@ do
 		return resolvedAlphabetFiles
 	end
 
-	local function BuildFontFamily(romanFile, sz, fl)
+	local function BuildFontFamily(romanFile, sz, fl, altSz)
 		if not _G.CreateFontFamily then return nil end
-		local key = romanFile .. "|" .. sz .. "|" .. fl
+		local key = romanFile .. "|" .. sz .. "|" .. altSz .. "|" .. fl
 		if fontFamilyCache[key] ~= nil then
 			return fontFamilyCache[key] or nil
 		end
 		local alts = ResolveAlphabetFiles()
 		local members = {
 			{ alphabet = "roman", file = romanFile, height = sz, flags = fl },
-			{ alphabet = "korean", file = alts.korean, height = sz, flags = fl },
-			{ alphabet = "simplifiedchinese", file = alts.simplifiedchinese, height = sz, flags = fl },
-			{ alphabet = "traditionalchinese", file = alts.traditionalchinese, height = sz, flags = fl },
-			{ alphabet = "russian", file = alts.russian, height = sz, flags = fl },
+			{ alphabet = "korean", file = alts.korean, height = altSz, flags = fl },
+			{ alphabet = "simplifiedchinese", file = alts.simplifiedchinese, height = altSz, flags = fl },
+			{ alphabet = "traditionalchinese", file = alts.traditionalchinese, height = altSz, flags = fl },
+			{ alphabet = "russian", file = alts.russian, height = altSz, flags = fl },
 		}
 		fontFamilySeq = fontFamilySeq + 1
 		local ok, ff = pcall(_G.CreateFontFamily, "oUF_BrunFontFamily" .. fontFamilySeq, members)
@@ -1560,9 +1567,10 @@ do
 		end
 
 		if _G.CreateFontFamily and fs.SetFontObject then
-			local ff = BuildFontFamily(fp, sz, fl)
+			local altSz = math.max(6, sz + (ns.GetFallbackFontSizeOffset and ns.GetFallbackFontSizeOffset() or -2))
+			local ff = BuildFontFamily(fp, sz, fl, altSz)
 			if not ff and fp ~= DEFAULT_FONT then
-				ff = BuildFontFamily(DEFAULT_FONT, sz, fl)
+				ff = BuildFontFamily(DEFAULT_FONT, sz, fl, altSz)
 			end
 			if ff then
 				local ok = pcall(fs.SetFontObject, fs, ff)
@@ -1729,6 +1737,7 @@ local LIVE_OPTIONS = {
 	castBarFont = true,
 	fontOutline = true,
 	fontSizeOffset = true,
+	fallbackFontSizeOffset = true,
 	barAlpha = true,
 	borderSize = true,
 	smoothBars = true,
@@ -1820,7 +1829,7 @@ local TAB_OPTION_KEYS = {
 	appearance = {
 		"statusBarTexture", "healthBarTexture", "powerBarTexture", "castBarTexture",
 		"fontName", "healthBarFont", "powerBarFont", "castBarFont",
-		"fontOutline", "fontSizeOffset", "barAlpha", "borderSize", "smoothBars",
+		"fontOutline", "fontSizeOffset", "fallbackFontSizeOffset", "barAlpha", "borderSize", "smoothBars",
 	},
 	profiles = {},
 }
@@ -5737,7 +5746,7 @@ function ns.ToggleConfigGUI()
 	-- Page 10: Appearance (LibSharedMedia-3.0 + Font/Bar/Border Style)
 	do
 		local p = pages.appearance
-		local card1 = CreateCard(p, "Textures & Fonts", 162, 10)
+		local card1 = CreateCard(p, "Textures & Fonts", 154, 6)
 
 		local lsmBadge = card1:CreateFontString(nil, "OVERLAY")
 		lsmBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -5746,10 +5755,10 @@ function ns.ToggleConfigGUI()
 		lsmBadge:SetText("LSM-3.0")
 
 		local mediaRows = {
-			{ label = "Default", texKey = "statusBarTexture", fontKey = "fontName", allowDefault = false, y = 46 },
-			{ label = "Health", texKey = "healthBarTexture", fontKey = "healthBarFont", allowDefault = true, y = 74 },
-			{ label = "Mana", texKey = "powerBarTexture", fontKey = "powerBarFont", allowDefault = true, y = 102 },
-			{ label = "Castbar", texKey = "castBarTexture", fontKey = "castBarFont", allowDefault = true, y = 130 },
+			{ label = "Default", texKey = "statusBarTexture", fontKey = "fontName", allowDefault = false, y = 42 },
+			{ label = "Health", texKey = "healthBarTexture", fontKey = "healthBarFont", allowDefault = true, y = 69 },
+			{ label = "Mana", texKey = "powerBarTexture", fontKey = "powerBarFont", allowDefault = true, y = 96 },
+			{ label = "Castbar", texKey = "castBarTexture", fontKey = "castBarFont", allowDefault = true, y = 123 },
 		}
 
 		local function CreateMediaCell(rowDef, optKey, mediaType, alignRight)
@@ -5845,7 +5854,7 @@ function ns.ToggleConfigGUI()
 			rowWidgets[idx] = { def = def, texBtn = texBtn, fontBtn = fontBtn }
 		end
 
-		local card2 = CreateCard(p, "Typography & Frame Style", 188, 180)
+		local card2 = CreateCard(p, "Typography & Frame Style", 200, 166)
 
 		local liveBadge2 = card2:CreateFontString(nil, "OVERLAY")
 		liveBadge2:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
@@ -5856,7 +5865,7 @@ function ns.ToggleConfigGUI()
 		-- Row 1: Font Outline
 		local outlineLbl = card2:CreateFontString(nil, "OVERLAY")
 		outlineLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		outlineLbl:SetPoint("TOPLEFT", 14, -38)
+		outlineLbl:SetPoint("TOPLEFT", 14, -36)
 		outlineLbl:SetTextColor(0.92, 0.92, 0.95)
 		outlineLbl:SetText("Font Outline")
 
@@ -5869,13 +5878,13 @@ function ns.ToggleConfigGUI()
 		}
 		for i = #outlineDefs, 1, -1 do
 			local def = outlineDefs[i]
-			local b = CreateActionButton(card2, def.label, def.w, 22, function()
+			local b = CreateActionButton(card2, def.label, def.w, 21, function()
 				ns.GetOptionsDB().fontOutline = def.id
 				ns.ApplyMedia()
 				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #outlineDefs then
-				b:SetPoint("TOPRIGHT", -14, -33)
+				b:SetPoint("TOPRIGHT", -14, -32)
 			else
 				b:SetPoint("RIGHT", outlineBtns[i + 1], "LEFT", -6, 0)
 			end
@@ -5886,26 +5895,26 @@ function ns.ToggleConfigGUI()
 		-- Row 2: Font Size Adjust
 		local sizeLbl = card2:CreateFontString(nil, "OVERLAY")
 		sizeLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		sizeLbl:SetPoint("TOPLEFT", 14, -68)
+		sizeLbl:SetPoint("TOPLEFT", 14, -63)
 		sizeLbl:SetTextColor(0.92, 0.92, 0.95)
 		sizeLbl:SetText("Font Size Adjust")
 
-		local sizePlus = CreateActionButton(card2, "+", 28, 22, function()
+		local sizePlus = CreateActionButton(card2, "+", 28, 21, function()
 			local opts = ns.GetOptionsDB()
 			opts.fontSizeOffset = math.min(4, ns.GetFontSizeOffset() + 1)
 			ns.ApplyMedia()
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		sizePlus:SetPoint("TOPRIGHT", -14, -63)
+		sizePlus:SetPoint("TOPRIGHT", -14, -59)
 
 		local sizeVal = card2:CreateFontString(nil, "OVERLAY")
 		sizeVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		sizeVal:SetWidth(90)
+		sizeVal:SetWidth(96)
 		sizeVal:SetPoint("RIGHT", sizePlus, "LEFT", -6, 0)
 		sizeVal:SetJustifyH("CENTER")
 		sizeVal:SetTextColor(1, 0.84, 0.45)
 
-		local sizeMinus = CreateActionButton(card2, "-", 28, 22, function()
+		local sizeMinus = CreateActionButton(card2, "-", 28, 21, function()
 			local opts = ns.GetOptionsDB()
 			opts.fontSizeOffset = math.max(-3, ns.GetFontSizeOffset() - 1)
 			ns.ApplyMedia()
@@ -5913,29 +5922,72 @@ function ns.ToggleConfigGUI()
 		end)
 		sizeMinus:SetPoint("RIGHT", sizeVal, "LEFT", -6, 0)
 
-		-- Row 3: Health Bar Opacity
+		-- Row 3: Fallback Font Size (Cyrillic / Korean / Chinese)
+		local fbSizeLbl = card2:CreateFontString(nil, "OVERLAY")
+		fbSizeLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		fbSizeLbl:SetPoint("TOPLEFT", 14, -90)
+		fbSizeLbl:SetTextColor(0.92, 0.92, 0.95)
+		fbSizeLbl:SetText("Fallback Font Size")
+
+		local fbSizePlus = CreateActionButton(card2, "+", 28, 21, function()
+			local opts = ns.GetOptionsDB()
+			opts.fallbackFontSizeOffset = math.min(4, ns.GetFallbackFontSizeOffset() + 1)
+			ns.ApplyMedia()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
+		end)
+		fbSizePlus:SetPoint("TOPRIGHT", -14, -86)
+
+		local fbSizeVal = card2:CreateFontString(nil, "OVERLAY")
+		fbSizeVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
+		fbSizeVal:SetWidth(96)
+		fbSizeVal:SetPoint("RIGHT", fbSizePlus, "LEFT", -6, 0)
+		fbSizeVal:SetJustifyH("CENTER")
+		fbSizeVal:SetTextColor(1, 0.84, 0.45)
+
+		local fbSizeMinus = CreateActionButton(card2, "-", 28, 21, function()
+			local opts = ns.GetOptionsDB()
+			opts.fallbackFontSizeOffset = math.max(-6, ns.GetFallbackFontSizeOffset() - 1)
+			ns.ApplyMedia()
+			if pageRefreshers.appearance then pageRefreshers.appearance() end
+		end)
+		fbSizeMinus:SetPoint("RIGHT", fbSizeVal, "LEFT", -6, 0)
+
+		local function ShowFbTip(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Fallback Font Size (-6 to +4 pt)", 1, 0.82, 0)
+			GameTooltip:AddLine("Relative size offset for non-Latin fallback fonts (Cyrillic, Korean, Chinese) so they match your main font height.", 0.85, 0.85, 0.9, true)
+			GameTooltip:AddLine("Applies immediately without reloading.", 0.35, 0.85, 0.45)
+			GameTooltip:Show()
+		end
+		local function HideFbTip() GameTooltip:Hide() end
+		fbSizeMinus:HookScript("OnEnter", ShowFbTip)
+		fbSizeMinus:HookScript("OnLeave", HideFbTip)
+		fbSizePlus:HookScript("OnEnter", ShowFbTip)
+		fbSizePlus:HookScript("OnLeave", HideFbTip)
+
+		-- Row 4: Health Bar Opacity
 		local alphaLbl = card2:CreateFontString(nil, "OVERLAY")
 		alphaLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		alphaLbl:SetPoint("TOPLEFT", 14, -98)
+		alphaLbl:SetPoint("TOPLEFT", 14, -117)
 		alphaLbl:SetTextColor(0.92, 0.92, 0.95)
 		alphaLbl:SetText("Health Bar Opacity")
 
-		local alphaPlus = CreateActionButton(card2, "+", 28, 22, function()
+		local alphaPlus = CreateActionButton(card2, "+", 28, 21, function()
 			local opts = ns.GetOptionsDB()
 			opts.barAlpha = math.min(1.0, math.floor((ns.GetBarAlpha() + 0.05) * 20 + 0.5) / 20)
 			ns.ApplyMedia()
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		alphaPlus:SetPoint("TOPRIGHT", -14, -93)
+		alphaPlus:SetPoint("TOPRIGHT", -14, -113)
 
 		local alphaVal = card2:CreateFontString(nil, "OVERLAY")
 		alphaVal:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		alphaVal:SetWidth(90)
+		alphaVal:SetWidth(96)
 		alphaVal:SetPoint("RIGHT", alphaPlus, "LEFT", -6, 0)
 		alphaVal:SetJustifyH("CENTER")
 		alphaVal:SetTextColor(1, 0.84, 0.45)
 
-		local alphaMinus = CreateActionButton(card2, "-", 28, 22, function()
+		local alphaMinus = CreateActionButton(card2, "-", 28, 21, function()
 			local opts = ns.GetOptionsDB()
 			opts.barAlpha = math.max(0.5, math.floor((ns.GetBarAlpha() - 0.05) * 20 + 0.5) / 20)
 			ns.ApplyMedia()
@@ -5943,10 +5995,10 @@ function ns.ToggleConfigGUI()
 		end)
 		alphaMinus:SetPoint("RIGHT", alphaVal, "LEFT", -6, 0)
 
-		-- Row 4: Frame Border Size
+		-- Row 5: Frame Border Size
 		local borderLbl = card2:CreateFontString(nil, "OVERLAY")
 		borderLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		borderLbl:SetPoint("TOPLEFT", 14, -128)
+		borderLbl:SetPoint("TOPLEFT", 14, -144)
 		borderLbl:SetTextColor(0.92, 0.92, 0.95)
 		borderLbl:SetText("Frame Border Size")
 
@@ -5958,13 +6010,13 @@ function ns.ToggleConfigGUI()
 		}
 		for i = #borderDefs, 1, -1 do
 			local def = borderDefs[i]
-			local b = CreateActionButton(card2, def.label, 74, 22, function()
+			local b = CreateActionButton(card2, def.label, 74, 21, function()
 				ns.GetOptionsDB().borderSize = def.size
 				ns.ApplyMedia()
 				if pageRefreshers.appearance then pageRefreshers.appearance() end
 			end)
 			if i == #borderDefs then
-				b:SetPoint("TOPRIGHT", -14, -123)
+				b:SetPoint("TOPRIGHT", -14, -140)
 			else
 				b:SetPoint("RIGHT", borderBtns[i + 1], "LEFT", -8, 0)
 			end
@@ -5972,21 +6024,21 @@ function ns.ToggleConfigGUI()
 			borderBtns[i] = b
 		end
 
-		-- Row 5: Smooth Bar Transitions
+		-- Row 6: Smooth Bar Transitions
 		local smoothLbl = card2:CreateFontString(nil, "OVERLAY")
 		smoothLbl:SetFont(FONT, SMALL_FONT_SIZE, "OUTLINE")
-		smoothLbl:SetPoint("TOPLEFT", 14, -158)
+		smoothLbl:SetPoint("TOPLEFT", 14, -171)
 		smoothLbl:SetTextColor(0.92, 0.92, 0.95)
 		smoothLbl:SetText("Smooth Bar Transitions")
 
-		local smoothOffBtn = CreateActionButton(card2, "Off", 74, 22, function()
+		local smoothOffBtn = CreateActionButton(card2, "Off", 74, 21, function()
 			ns.GetOptionsDB().smoothBars = false
 			if ns.ApplySmoothBars then ns.ApplySmoothBars() end
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
 		end)
-		smoothOffBtn:SetPoint("TOPRIGHT", -14, -153)
+		smoothOffBtn:SetPoint("TOPRIGHT", -14, -167)
 
-		local smoothOnBtn = CreateActionButton(card2, "On", 74, 22, function()
+		local smoothOnBtn = CreateActionButton(card2, "On", 74, 21, function()
 			ns.GetOptionsDB().smoothBars = true
 			if ns.ApplySmoothBars then ns.ApplySmoothBars() end
 			if pageRefreshers.appearance then pageRefreshers.appearance() end
@@ -6039,6 +6091,15 @@ function ns.ToggleConfigGUI()
 				sizeVal:SetText("+" .. offset .. " pt")
 			else
 				sizeVal:SetText(offset .. " pt")
+			end
+
+			local fbOffset = ns.GetFallbackFontSizeOffset()
+			if fbOffset == -2 then
+				fbSizeVal:SetText("-2 pt (Default)")
+			elseif fbOffset > 0 then
+				fbSizeVal:SetText("+" .. fbOffset .. " pt")
+			else
+				fbSizeVal:SetText(fbOffset .. " pt")
 			end
 
 			alphaVal:SetText(string.format("%d%%", math.floor(ns.GetBarAlpha() * 100 + 0.5)))

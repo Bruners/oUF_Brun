@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.3
+
+### Added
+- **Party Combat Indicator**: Added `CombatIndicator` (crossed swords) to Party frames at `BOTTOMLEFT` (matching Player placement and automatically anchoring to the outer `BOTTOMLEFT` of `PortraitHolder` when party portraits are enabled).
+- **Live Fallback Font Size (`/brun` → Appearance)**: Added a live **Fallback Font Size** offset (`-6` to `+4 pt`, default `-2 pt`) for Cyrillic, Korean, and Chinese fallback fonts so non-Latin names match `Accidental Presidency` (or any chosen LibSharedMedia font) cleanly.
+
 ## v2.5.2
 
 ### Fixed
