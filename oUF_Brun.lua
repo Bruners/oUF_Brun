@@ -2438,8 +2438,8 @@ do
 		SyncAuraCastOptions(opts)
 		SyncFrameSizes()
 
-		if ns.SetMinimapButtonShown then
-			ns.SetMinimapButtonShown(opts.showMinimapIcon ~= false)
+		if ns.UpdateLauncherDisplay then
+			ns.UpdateLauncherDisplay()
 		end
 
 		if opts.removeBuffs then

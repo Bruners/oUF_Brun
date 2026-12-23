@@ -167,6 +167,8 @@ local DEFAULT_OPTIONS = {
 	borderSize = 2,
 	smoothBars = true,
 	showMinimapIcon = true,
+	showCompartmentIcon = false,
+	enableLDBFeed = true,
 }
 
 ns.DEFAULT_OPTIONS = DEFAULT_OPTIONS
@@ -1700,6 +1702,8 @@ local LIVE_OPTIONS = {
 	showPlayerClass = true,
 	colorPlayerClass = true,
 	showMinimapIcon = true,
+	showCompartmentIcon = true,
+	enableLDBFeed = true,
 	enableClickCast = true,
 	clickCastPlayer = true,
 	clickCastTarget = true,
@@ -1774,7 +1778,7 @@ local LIVE_OPTIONS = {
 local TAB_OPTION_KEYS = {
 	general = {
 		"firstNameOnly", "shortRaceNames", "showPlayerClass", "colorPlayerClass", "hideSelfInfo", "enableHealthPrediction",
-		"enableFader", "fadeOutAlpha", "removeBuffs", "showMinimapIcon",
+		"enableFader", "fadeOutAlpha", "removeBuffs", "showMinimapIcon", "showCompartmentIcon", "enableLDBFeed",
 	},
 	frames = {
 		"showPortraits", "showPartyPortraits", "use2DPortraits", "showTargetTarget", "showTargetTargetTarget",
@@ -2231,6 +2235,9 @@ function ns.ToggleConfigGUI()
 			end
 		end
 		if not LIVE_OPTIONS[key] then
+			reloadNeeded = true
+			UpdateReloadHint()
+		elseif key == "enableLDBFeed" and not checked and ns.IsLDBFeedActive and ns.IsLDBFeedActive() then
 			reloadNeeded = true
 			UpdateReloadHint()
 		end
@@ -3127,11 +3134,10 @@ function ns.ToggleConfigGUI()
 			CreateToggleRow(card1, def, i)
 		end
 
-		local card2 = CreateCard(p, "Behavior & Interface", 168, 194)
+		local card2 = CreateCard(p, "Behavior & Interface", 174, 194)
 		local generalBehavior = {
 			{ key = "enableFader", label = "Fade Player & Pet Out of Combat", tip = "Smoothly fade Player and Pet frames when idle with no target." },
 			{ key = "removeBuffs", label = "Hide Default Blizzard Buff Frame", tip = "Disable Blizzard's top-right buff and weapon enchant frames." },
-			{ key = "showMinimapIcon", label = "Show Minimap Quick Toggle Icon", tip = "Display the draggable 'B' button around the minimap." },
 		}
 		for i, def in ipairs(generalBehavior) do
 			local row = CreateToggleRow(card2, def, i)
@@ -3142,9 +3148,78 @@ function ns.ToggleConfigGUI()
 			end
 		end
 
+		local quickLbl = card2:CreateFontString(nil, "OVERLAY")
+		quickLbl:SetFont(FONT, SMALL_FONT_SIZE - 1, "OUTLINE")
+		quickLbl:SetPoint("TOPLEFT", 14, -85)
+		quickLbl:SetTextColor(0.92, 0.92, 0.95)
+		quickLbl:SetText("Quick Access:")
+
+		local quickLiveBadge = card2:CreateFontString(nil, "OVERLAY")
+		quickLiveBadge:SetFont(FONT, SMALL_FONT_SIZE - 2, "OUTLINE")
+		quickLiveBadge:SetPoint("TOPRIGHT", -14, -86)
+		quickLiveBadge:SetTextColor(0.35, 0.78, 0.45)
+		quickLiveBadge:SetText("LIVE")
+
+		local quickDefs = {
+			{
+				key = "showMinimapIcon",
+				label = "Minimap",
+				w = 66,
+				tip = "Display the draggable 'B' quick-toggle button around the minimap.",
+				note = "Applies immediately without reloading.",
+			},
+			{
+				key = "showCompartmentIcon",
+				label = "Compartment",
+				w = 90,
+				tip = "Add oUF_Brun to Blizzard's Minimap Addon Compartment menu.",
+				note = "Applies immediately without reloading.",
+				requiresCompartment = true,
+			},
+			{
+				key = "enableLDBFeed",
+				label = "LDB Feed",
+				w = 68,
+				tip = "Publish a LibDataBroker-1.1 launcher for broker displays (e.g. Titan Panel, Bazooka, ChocolateBar).",
+				note = "Enabling applies live; disabling takes effect after Reload UI.",
+			},
+		}
+		local quickBtns = {}
+		for idx, def in ipairs(quickDefs) do
+			local b = CreateActionButton(card2, def.label, def.w, 19, function()
+				if def.requiresCompartment and not (ns.IsCompartmentAvailable and ns.IsCompartmentAvailable()) then
+					return
+				end
+				local opts = ns.GetOptionsDB()
+				local newVal = not (opts[def.key] and true or false)
+				OnOptionChanged(def.key, newVal)
+				if pageRefreshers.general then pageRefreshers.general() end
+			end)
+			if idx == 1 then
+				b:SetPoint("TOPLEFT", 110, -82)
+			else
+				b:SetPoint("LEFT", quickBtns[idx - 1], "RIGHT", 6, 0)
+			end
+			b:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine("Quick Access: " .. def.label, 1, 0.82, 0)
+				GameTooltip:AddLine(def.tip, 0.85, 0.85, 0.9, true)
+				if def.requiresCompartment and not (ns.IsCompartmentAvailable and ns.IsCompartmentAvailable()) then
+					GameTooltip:AddLine("Blizzard's Addon Compartment is unavailable on this client.", 1, 0.45, 0.35, true)
+				else
+					GameTooltip:AddLine("Disable all three to hide everywhere (/brun is always available).", 0.7, 0.7, 0.78, true)
+					GameTooltip:AddLine(def.note, 0.35, 0.85, 0.45, true)
+				end
+				GameTooltip:Show()
+			end)
+			b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+			b.quickDef = def
+			quickBtns[idx] = b
+		end
+
 		local fadeSlider = CreateFlatSlider(card2, {
 			label = "Idle Fade Opacity",
-			yOffset = 108,
+			yOffset = 110,
 			minVal = 0,
 			maxVal = 90,
 			step = 5,
@@ -3163,6 +3238,14 @@ function ns.ToggleConfigGUI()
 
 		pageRefreshers.general = function()
 			local opts = ns.GetOptionsDB()
+			local compartmentAvail = ns.IsCompartmentAvailable and ns.IsCompartmentAvailable()
+			for _, b in ipairs(quickBtns) do
+				local def = b.quickDef
+				local available = (not def.requiresCompartment) or compartmentAvail
+				local active = available and (opts[def.key] and true or false)
+				b:SetActive(active)
+				b:SetAlpha(available and 1 or 0.42)
+			end
 			fadeSlider:SetValueSilent(math.floor(ns.GetFadeOutAlpha() * 100 + 0.5))
 			fadeSlider:SetEnabledState(opts.enableFader ~= false)
 		end
@@ -6333,7 +6416,7 @@ function ns.ToggleConfigGUI()
 		for _, fn in pairs(pageRefreshers) do
 			fn()
 		end
-		if markReload then
+		if markReload or (curOpts.enableLDBFeed == false and ns.IsLDBFeedActive and ns.IsLDBFeedActive()) then
 			reloadNeeded = true
 		end
 		UpdateReloadHint()
@@ -6442,25 +6525,10 @@ end
 
 local minimapButton
 local ldbMinimapDB
+local launcherInitialized = false
 
-function ns.SetMinimapButtonShown(shown)
-	if not ldbMinimapDB then return end
-	ldbMinimapDB.hide = not shown
-	if shown then
-		LDBIcon:Show("oUF_Brun")
-	else
-		LDBIcon:Hide("oUF_Brun")
-	end
-end
-
-function ns.CreateMinimapButton()
-	if minimapButton or ldbMinimapDB or not Minimap then return end
-
-	local FONT = ns.FONT
-	local opts = ns.GetOptionsDB()
-	local isShown = (opts.showMinimapIcon ~= false)
-
-	local dataObj = LDB:GetDataObjectByName("oUF_Brun") or LDB:NewDataObject("oUF_Brun", {
+local function BuildLauncherSpec()
+	return {
 		type = "launcher",
 		text = "oUF_Brun",
 		label = "oUF_Brun",
@@ -6483,10 +6551,14 @@ function ns.CreateMinimapButton()
 			tt:AddLine("Left-Click: |cffffffffToggle Settings Frame|r", 0.9, 0.9, 0.9)
 			tt:AddLine("Right-Click: |cffffffffUnlock / Lock Movers|r", 0.9, 0.9, 0.9)
 			tt:AddLine("Middle-Click: |cffffffffToggle Test Frames|r", 0.9, 0.9, 0.9)
-			tt:AddLine("Drag: |cffffffffMove Minimap Icon|r", 0.7, 0.7, 0.7)
+			if minimapButton and tt and tt.GetOwner and tt:GetOwner() == minimapButton then
+				tt:AddLine("Drag: |cffffffffMove Minimap Icon|r", 0.7, 0.7, 0.7)
+			end
 		end,
-	})
+	}
+end
 
+local function EnsureMinimapDB()
 	if type(oUF_BrunDB) ~= "table" then oUF_BrunDB = {} end
 	if type(oUF_BrunDB.MinimapIcon) ~= "table" then
 		oUF_BrunDB.MinimapIcon = {
@@ -6496,33 +6568,107 @@ function ns.CreateMinimapButton()
 		oUF_BrunDB.MinimapIcon.minimapPos = tonumber(oUF_BrunDB.minimapPos) or 210
 	end
 	ldbMinimapDB = oUF_BrunDB.MinimapIcon
-	ldbMinimapDB.hide = not isShown
+	return ldbMinimapDB
+end
 
-	LDBIcon:Register("oUF_Brun", dataObj, ldbMinimapDB)
-
-	local iconBtn = LDBIcon.GetMinimapButton and LDBIcon:GetMinimapButton("oUF_Brun")
-	if iconBtn then
-		if iconBtn.icon then
-			iconBtn.icon:Hide()
-		end
-		if not iconBtn._brunOverlay then
-			local bg = iconBtn:CreateTexture(nil, "BACKGROUND")
-			bg:SetSize(20, 20)
-			bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-			bg:SetVertexColor(0.12, 0.12, 0.14, 1.0)
-			bg:SetPoint("CENTER", 0, 0)
-
-			local txt = iconBtn:CreateFontString(nil, "ARTWORK")
-			txt:SetFont(FONT, 15, "OUTLINE")
-			txt:SetPoint("CENTER", bg, "CENTER", 0.5, 0.5)
-			txt:SetText("|cffff8000B|r")
-			txt:SetShadowOffset(1, -1)
-			txt:SetShadowColor(0, 0, 0, 1)
-			iconBtn._brunOverlay = txt
-		end
-		iconBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
-		minimapButton = iconBtn
+local function StyleMinimapButton(iconBtn)
+	if not iconBtn then return end
+	if iconBtn.icon then
+		iconBtn.icon:Hide()
 	end
+	if not iconBtn._brunOverlay then
+		local bg = iconBtn:CreateTexture(nil, "BACKGROUND")
+		bg:SetSize(20, 20)
+		bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+		bg:SetVertexColor(0.12, 0.12, 0.14, 1.0)
+		bg:SetPoint("CENTER", 0, 0)
+
+		local txt = iconBtn:CreateFontString(nil, "ARTWORK")
+		txt:SetFont(ns.FONT, 15, "OUTLINE")
+		txt:SetPoint("CENTER", bg, "CENTER", 0.5, 0.5)
+		txt:SetText("|cffff8000B|r")
+		txt:SetShadowOffset(1, -1)
+		txt:SetShadowColor(0, 0, 0, 1)
+		iconBtn._brunOverlay = txt
+	end
+	iconBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+	minimapButton = iconBtn
+end
+
+function ns.IsCompartmentAvailable()
+	return (LDBIcon.IsButtonCompartmentAvailable and LDBIcon:IsButtonCompartmentAvailable()) and true or false
+end
+
+function ns.IsLDBFeedActive()
+	return LDB:GetDataObjectByName("oUF_Brun") ~= nil
+end
+
+function ns.UpdateLauncherDisplay()
+	if not launcherInitialized then return false end
+
+	local opts = ns.GetOptionsDB()
+	local wantMinimap = (opts.showMinimapIcon ~= false)
+	local compartmentAvail = ns.IsCompartmentAvailable()
+	local wantCompartment = (opts.showCompartmentIcon == true) and compartmentAvail
+	local wantLDB = (opts.enableLDBFeed ~= false)
+
+	local existingLDB = LDB:GetDataObjectByName("oUF_Brun")
+	local needsReload = false
+	if wantLDB then
+		if not existingLDB then
+			existingLDB = LDB:NewDataObject("oUF_Brun", BuildLauncherSpec())
+		end
+	elseif existingLDB then
+		needsReload = true
+	end
+
+	local isIconRegistered = (LDBIcon.IsRegistered and LDBIcon:IsRegistered("oUF_Brun"))
+		or (LDBIcon.GetMinimapButton and LDBIcon:GetMinimapButton("oUF_Brun") ~= nil)
+
+	if wantMinimap or wantCompartment then
+		if Minimap then
+			local db = EnsureMinimapDB()
+			db.hide = not wantMinimap
+			db.showInCompartment = wantCompartment and true or nil
+			if not isIconRegistered then
+				local regObj = (wantLDB and existingLDB) or BuildLauncherSpec()
+				LDBIcon:Register("oUF_Brun", regObj, db)
+			end
+			StyleMinimapButton(LDBIcon.GetMinimapButton and LDBIcon:GetMinimapButton("oUF_Brun"))
+			if wantMinimap then
+				LDBIcon:Show("oUF_Brun")
+			else
+				LDBIcon:Hide("oUF_Brun")
+			end
+			if compartmentAvail then
+				if wantCompartment then
+					LDBIcon:AddButtonToCompartment("oUF_Brun")
+				else
+					LDBIcon:RemoveButtonFromCompartment("oUF_Brun")
+				end
+			end
+		end
+	elseif isIconRegistered then
+		local db = EnsureMinimapDB()
+		db.hide = true
+		db.showInCompartment = nil
+		LDBIcon:Hide("oUF_Brun")
+		if compartmentAvail and LDBIcon.RemoveButtonFromCompartment then
+			LDBIcon:RemoveButtonFromCompartment("oUF_Brun")
+		end
+	end
+
+	return needsReload
+end
+
+function ns.SetMinimapButtonShown(shown)
+	ns.GetOptionsDB().showMinimapIcon = shown and true or false
+	return ns.UpdateLauncherDisplay()
+end
+
+function ns.CreateMinimapButton()
+	launcherInitialized = true
+	return ns.UpdateLauncherDisplay()
 end
 
 SLASH_OUFBRUN1 = "/brun"

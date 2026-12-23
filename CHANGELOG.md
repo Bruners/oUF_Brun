@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.5.4
+
+### Added
+- **Quick Access Launcher Controls (`/brun` → General)**: Added independent **Minimap**, **Compartment**, and **LDB Feed** toggles (`showMinimapIcon`, `showCompartmentIcon`, `enableLDBFeed`) so you can hide the minimap button and show only in Blizzard's Addon Compartment, publish only a LibDataBroker-1.1 feed, combine any of the three, or disable all launcher icons completely (`/brun` always remains available).
+
 ## v2.5.3
 
 ### Added

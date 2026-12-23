@@ -24,8 +24,8 @@ Clean, lightweight World of Warcraft unit frame layout built on **oUF 14.3+** fo
   - Registers `oUF_Brun` statusbar, font, and border media into **LibSharedMedia-3.0** and supports Live Global Default Bar Textures & Fonts alongside independent **Health**, **Mana / Power**, and **Castbar** Texture & Font overrides, plus Font Outline, Font Size Adjust, Health Bar Opacity, Frame Border Size (`1–3px`), and Smooth Bar Transitions (`ExponentialEaseOut`).
 - **Per-Character Profiles & Sharing**:
   - Save separate profiles (e.g., Healer vs. DPS), copy between profiles, or share layouts with compressed `OUFBRUN2:` Export/Import strings powered by **LibSerialize** + **LibDeflate**.
-- **Minimap / DataBroker Launcher**:
-  - Managed by **LibDataBroker-1.1** and **LibDBIcon-1.0** (supporting Broker bars, SexyMap, and Retail's Addon Compartment) with the orange `'B'` icon artwork.
+- **Minimap / Addon Compartment / DataBroker Launcher**:
+  - Managed by **LibDataBroker-1.1** and **LibDBIcon-1.0** with independent `/brun` → **General** Quick Access toggles for **Minimap Icon**, **Addon Compartment** (Retail & Forever), **LDB Feed**, or completely hidden (`/brun` is always available).
 - **Full `/brun test` Mode**:
   - Solo-friendly live preview for Party, Party Pets, Party Targets, Raid grid (up to 40 units), Boss/Arena frames, solo hidden frames, simulated castbars, debuffs, HoTs, and threat tiers.
 
