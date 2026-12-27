@@ -233,17 +233,18 @@ end
 
 local auraDurationFormatter
 if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+	local roundUp = (Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up) or 1
 	local roundDown = (Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Down) or 2
 	auraDurationFormatter = C_StringUtil.CreateNumericRuleFormatter()
 	auraDurationFormatter:SetBreakpoints({
-		{ threshold = 0, step = 1, rounding = roundDown, format = "%d" },
+		{ threshold = 0, step = 1, rounding = roundUp, max = 59, format = "%d" },
 		{ threshold = 60, format = "%d:%02d", components = {
 			{ div = 60, step = 1, rounding = roundDown },
 			{ mod = 60, step = 1, rounding = roundDown },
 		}},
-		{ threshold = 300, format = "%dm", components = {{ div = 60, step = 1, rounding = roundDown }} },
-		{ threshold = 3600, format = "%dh", components = {{ div = 3600, step = 1, rounding = roundDown }} },
-		{ threshold = 86400, format = "%dd", components = {{ div = 86400, step = 1, rounding = roundDown }} },
+		{ threshold = 300, format = "%dm", components = {{ div = 60, step = 1, rounding = roundUp }} },
+		{ threshold = 3600, format = "%dh", components = {{ div = 3600, step = 1, rounding = roundUp }} },
+		{ threshold = 86400, format = "%dd", components = {{ div = 86400, step = 1, rounding = roundUp }} },
 	})
 end
 
@@ -416,6 +417,7 @@ local function StyleAuraButton(element, button, options)
 		end
 	end
 
+	local activeFont = ns.FONT or FONT
 	local fontFlags = ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE"
 	local fontOffset = ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0
 
@@ -428,7 +430,7 @@ local function StyleAuraButton(element, button, options)
 				local region = select(i, button.Cooldown:GetRegions())
 				if region and region.IsObjectType and region:IsObjectType("FontString") then
 					local sz = math.max(7, timerSize + fontOffset)
-					if not region:SetFont(FONT, sz, fontFlags) then
+					if not region:SetFont(activeFont, sz, fontFlags) then
 						region:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 					end
 					if ns.TrackFontString then ns.TrackFontString(region, timerSize) end
@@ -444,7 +446,7 @@ local function StyleAuraButton(element, button, options)
 			button.Time:SetShadowOffset(1.5, -1.5)
 			button.Time:SetShadowColor(0, 0, 0, 1)
 			local sz = math.max(7, timerSize + fontOffset)
-			if not button.Time:SetFont(FONT, sz, fontFlags) then
+			if not button.Time:SetFont(activeFont, sz, fontFlags) then
 				button.Time:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 			end
 			if ns.TrackFontString then ns.TrackFontString(button.Time, timerSize) end
@@ -464,7 +466,7 @@ local function StyleAuraButton(element, button, options)
 			button.Count:SetShadowOffset(1, -1)
 			button.Count:SetShadowColor(0, 0, 0, 1)
 			local sz = math.max(7, countSize + fontOffset)
-			if not button.Count:SetFont(FONT, sz, fontFlags) then
+			if not button.Count:SetFont(activeFont, sz, fontFlags) then
 				button.Count:SetFont(ns.DEFAULT_FONT or "Interface\\AddOns\\oUF_Brun\\textures\\Font.ttf", sz, fontFlags)
 			end
 			if ns.TrackFontString then ns.TrackFontString(button.Count, countSize) end
@@ -947,8 +949,8 @@ local function PostCastStart(element, unit, spellID, notInterruptible)
 		if element.Latency then
 			element.Latency:SetShown(showLatency)
 			if showLatency then
-				local worldLag = select(4, GetNetStats()) or select(3, GetNetStats()) or 0
-				element.Latency:SetFormattedText("%dms", worldLag)
+				local _, _, homeLag, worldLag = GetNetStats()
+				element.Latency:SetFormattedText("%dms", worldLag or homeLag or 0)
 			end
 		end
 	end
@@ -1707,75 +1709,92 @@ do
 	hlWatcher:RegisterEvent("GROUP_ROSTER_UPDATE")
 	hlWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 	hlWatcher:RegisterEvent("UNIT_PET")
-	hlWatcher:SetScript("OnEvent", ns.UpdateTargetFocusHighlights)
+	hlWatcher:SetScript("OnEvent", function(_, event, unit)
+		if event == "UNIT_PET" and unit and not issecretvalue(unit) and unit ~= "player" and not unit:match("^party") then
+			return
+		end
+		ns.UpdateTargetFocusHighlights()
+	end)
 end
 
 --===================================================--
 -- Rare / Elite Classification Indicator Element
 --===================================================--
 
-local function UpdateClassificationIndicator(self, _, unit)
-	if unit and unit ~= self.__unit then return end
-	unit = unit or self.__unit
-	local element = self.ClassificationIndicator
-	local c = unit and UnitClassification(unit)
-	if not c or issecretvalue(c) then
-		element:Hide()
-		return
+do
+	local atlasAvailable = {}
+
+	local function HasAtlas(atlas)
+		local cached = atlasAvailable[atlas]
+		if cached ~= nil then return cached end
+		cached = (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)) and true or false
+		atlasAvailable[atlas] = cached
+		return cached
 	end
 
-	local atlas, tex
-	if c == "elite" or c == "worldboss" then
-		atlas = "nameplates-icon-elite-gold"
-		tex = "Interface\\TargetingFrame\\UI-TargetingFrame-Elite"
-	elseif c == "rare" or c == "rareelite" then
-		atlas = "nameplates-icon-elite-silver"
-		tex = "Interface\\TargetingFrame\\UI-TargetingFrame-Rare"
-	else
-		element:Hide()
-		return
+	local function UpdateClassificationIndicator(self, _, unit)
+		if unit and unit ~= self.__unit then return end
+		unit = unit or self.__unit
+		local element = self.ClassificationIndicator
+		local c = unit and UnitClassification(unit)
+		if not c or issecretvalue(c) then
+			element:Hide()
+			return
+		end
+
+		local atlas, tex
+		if c == "elite" or c == "worldboss" then
+			atlas = "nameplates-icon-elite-gold"
+			tex = "Interface\\TargetingFrame\\UI-TargetingFrame-Elite"
+		elseif c == "rare" or c == "rareelite" then
+			atlas = "nameplates-icon-elite-silver"
+			tex = "Interface\\TargetingFrame\\UI-TargetingFrame-Rare"
+		else
+			element:Hide()
+			return
+		end
+
+		if HasAtlas(atlas) then
+			element:SetTexCoord(0, 1, 0, 1)
+			element:SetAtlas(atlas, false)
+		else
+			element:SetTexture(tex)
+			element:SetTexCoord(0, 0.22, 0, 0.62)
+		end
+
+		local ok, isPVP = pcall(UnitIsPVP, unit)
+		local okFFA, isFFA = UnitIsPVPFreeForAll and pcall(UnitIsPVPFreeForAll, unit)
+		local okFac, faction = UnitFactionGroup and pcall(UnitFactionGroup, unit)
+		local hasFactionCrest = ok and not issecretvalue(isPVP) and isPVP
+			and okFac and not issecretvalue(faction) and (faction == "Horde" or faction == "Alliance")
+		local hasPvP = hasFactionCrest or (okFFA and not issecretvalue(isFFA) and isFFA)
+		local anchor = (self.PortraitSide == "RIGHT" and self.PortraitHolder) or self
+		element:ClearAllPoints()
+		if hasPvP then
+			element:SetPoint("CENTER", anchor, "BOTTOMRIGHT", 1, element.isSmall and 0 or 2)
+		else
+			element:SetPoint("CENTER", anchor, "TOPRIGHT", 1, element.isSmall and -2 or -6)
+		end
+		element:Show()
 	end
 
-	if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
-		element:SetTexCoord(0, 1, 0, 1)
-		element:SetAtlas(atlas, false)
-	else
-		element:SetTexture(tex)
-		element:SetTexCoord(0, 0.22, 0, 0.62)
-	end
-
-	local ok, isPVP = pcall(UnitIsPVP, unit)
-	local okFFA, isFFA = UnitIsPVPFreeForAll and pcall(UnitIsPVPFreeForAll, unit)
-	local okFac, faction = UnitFactionGroup and pcall(UnitFactionGroup, unit)
-	local hasFactionCrest = ok and not issecretvalue(isPVP) and isPVP
-		and okFac and not issecretvalue(faction) and (faction == "Horde" or faction == "Alliance")
-	local hasPvP = hasFactionCrest or (okFFA and not issecretvalue(isFFA) and isFFA)
-	local anchor = (self.PortraitSide == "RIGHT" and self.PortraitHolder) or self
-	element:ClearAllPoints()
-	if hasPvP then
-		element:SetPoint("CENTER", anchor, "BOTTOMRIGHT", 1, element.isSmall and 0 or 2)
-	else
-		element:SetPoint("CENTER", anchor, "TOPRIGHT", 1, element.isSmall and -2 or -6)
-	end
-	element:Show()
+	oUF:AddElement("ClassificationIndicator", UpdateClassificationIndicator, function(self)
+		local element = self.ClassificationIndicator
+		if element then
+			element.__owner = self
+			self:RegisterEvent("UNIT_CLASSIFICATION_CHANGED", UpdateClassificationIndicator)
+			self:RegisterEvent("UNIT_FACTION", UpdateClassificationIndicator)
+			return true
+		end
+	end, function(self)
+		local element = self.ClassificationIndicator
+		if element then
+			element:Hide()
+			self:UnregisterEvent("UNIT_CLASSIFICATION_CHANGED", UpdateClassificationIndicator)
+			self:UnregisterEvent("UNIT_FACTION", UpdateClassificationIndicator)
+		end
+	end)
 end
-
-oUF:AddElement("ClassificationIndicator", UpdateClassificationIndicator, function(self)
-	local element = self.ClassificationIndicator
-	if element then
-		element.__owner = self
-		self:RegisterEvent("UNIT_CLASSIFICATION_CHANGED", UpdateClassificationIndicator)
-		self:RegisterEvent("UNIT_FACTION", UpdateClassificationIndicator)
-		return true
-	end
-end, function(self)
-	local element = self.ClassificationIndicator
-	if element then
-		element:Hide()
-		self:UnregisterEvent("UNIT_CLASSIFICATION_CHANGED", UpdateClassificationIndicator)
-		self:UnregisterEvent("UNIT_FACTION", UpdateClassificationIndicator)
-	end
-end)
 
 --===================================================--
 -- Out-of-Combat Frame Fader Element
@@ -3010,6 +3029,8 @@ do
 	local lastMana, lastEnergy
 	local fsrStart, fsrEnd = 0, 0
 	local tickStart, energyTickStart = 0, 0
+	local activeBar, activeSpark, activeMode
+	local renderedSpark, renderedBar, renderedKind, renderedBarH
 
 	local function IsManaEnabled()
 		return ns.GetOptionsDB and (ns.GetOptionsDB().enableManaRegenSpark == true) or false
@@ -3022,12 +3043,14 @@ do
 	local function HideSparks()
 		if powerSpark then powerSpark:Hide() end
 		if altSpark then altSpark:Hide() end
+		renderedSpark, renderedBar, renderedKind, renderedBarH = nil, nil, nil, nil
 	end
 
 	local function StopUpdates()
 		if watcher then
 			watcher:SetScript("OnUpdate", nil)
 		end
+		activeBar, activeSpark, activeMode = nil, nil, nil
 		HideSparks()
 	end
 
@@ -3049,6 +3072,11 @@ do
 			return playerRef.AdditionalPower, altSpark, "mana"
 		end
 		return nil, nil, nil
+	end
+
+	local function SyncActiveSpark()
+		activeBar, activeSpark, activeMode = GetActiveBarAndSpark()
+		return activeBar, activeSpark, activeMode
 	end
 
 	local function SpellUsesMana(spellID)
@@ -3079,35 +3107,34 @@ do
 			HideSparks()
 			return
 		end
-		if spark == powerSpark and altSpark then
-			altSpark:Hide()
-		elseif spark == altSpark and powerSpark then
-			powerSpark:Hide()
-		end
 		local posX = math.max(0, math.min(barW, barW * progress))
-		spark:SetSize(18, math.max(18, barH * 2.2))
-		if kind == "fsr" then
-			spark:SetVertexColor(1.0, 0.82, 0.35, 0.95)
-		elseif kind == "energy" then
-			spark:SetVertexColor(1.0, 0.90, 0.28, 0.92)
-		else
-			spark:SetVertexColor(0.60, 0.90, 1.0, 0.85)
+		if spark ~= renderedSpark or bar ~= renderedBar or kind ~= renderedKind or barH ~= renderedBarH then
+			if spark == powerSpark and altSpark then
+				altSpark:Hide()
+			elseif spark == altSpark and powerSpark then
+				powerSpark:Hide()
+			end
+			spark:SetSize(18, math.max(18, barH * 2.2))
+			if kind == "fsr" then
+				spark:SetVertexColor(1.0, 0.82, 0.35, 0.95)
+			elseif kind == "energy" then
+				spark:SetVertexColor(1.0, 0.90, 0.28, 0.92)
+			else
+				spark:SetVertexColor(0.60, 0.90, 1.0, 0.85)
+			end
+			spark:ClearAllPoints()
+			spark:Show()
+			renderedSpark, renderedBar, renderedKind, renderedBarH = spark, bar, kind, barH
 		end
-		spark:ClearAllPoints()
 		spark:SetPoint("CENTER", bar, "LEFT", posX, 0)
-		spark:Show()
 	end
 
 	local function OnUpdate()
-		if (not IsManaEnabled() and not IsEnergyEnabled()) or (not testModeActive and UnitIsDeadOrGhost("player")) then
+		if (not testModeActive and UnitIsDeadOrGhost("player")) or not activeBar or not activeSpark or not activeMode then
 			StopUpdates()
 			return
 		end
-		local bar, spark, mode = GetActiveBarAndSpark()
-		if not bar or not spark or not mode then
-			StopUpdates()
-			return
-		end
+		local bar, spark, mode = activeBar, activeSpark, activeMode
 		local now = GetTime()
 
 		if testModeActive then
@@ -3164,7 +3191,7 @@ do
 			return
 		end
 		if testModeActive then
-			local _, _, mode = GetActiveBarAndSpark()
+			local _, _, mode = SyncActiveSpark()
 			if not mode then
 				StopUpdates()
 				return
@@ -3177,7 +3204,7 @@ do
 			StopUpdates()
 			return
 		end
-		local bar, _, mode = GetActiveBarAndSpark()
+		local bar, _, mode = SyncActiveSpark()
 		if not bar or not mode then
 			StopUpdates()
 			return
@@ -3275,7 +3302,7 @@ do
 						energyTickStart = now
 					end
 					lastEnergy = cur
-					local _, _, mode = GetActiveBarAndSpark()
+					local _, _, mode = SyncActiveSpark()
 					if mode == "energy" then
 						if max > 0 and (cur < max or UnitAffectingCombat("player")) then
 							if energyTickStart <= 0 then energyTickStart = now end
@@ -3302,13 +3329,15 @@ do
 					if cur < lastMana then
 						fsrStart = now
 						fsrEnd = now + FSR_DURATION
-						EnsureRunning()
-						OnUpdate()
+						if SyncActiveSpark() then
+							EnsureRunning()
+							OnUpdate()
+						end
 					elseif cur > lastMana then
 						tickStart = now
 						if cur >= max and now >= fsrEnd then
 							StopUpdates()
-						else
+						elseif SyncActiveSpark() then
 							EnsureRunning()
 						end
 					elseif cur >= max and now >= fsrEnd then
@@ -3324,7 +3353,7 @@ do
 				if not issecretvalue(cur) and lastMana ~= nil then
 					return
 				end
-				if SpellUsesMana(arg3) and GetActiveBarAndSpark() then
+				if SpellUsesMana(arg3) and SyncActiveSpark() then
 					local now = GetTime()
 					fsrStart = now
 					fsrEnd = now + FSR_DURATION

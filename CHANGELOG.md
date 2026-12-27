@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.5.5
+
+### Fixed
+- **Aura Timer Rounding**: Switched `auraDurationFormatter` to round up (`Enum.NumericRuleFormatRounding.Up`) on `%dm`, `%dh`, `%dd`, and sub-minute `%d` timers (clamped to `max = 59` below `1:00`, while keeping `Down` on `%d:%02d` components) so buff/debuff durations match Blizzard's `SecondsToTimeAbbrev`, `BuffFrame`, and tooltips (e.g., `14m 59s` displays `15m`).
+- **Aura Button Live Font**: Resolved `ns.FONT` dynamically in `StyleAuraButton` so newly pooled aura timers, cooldown text, and stack counts immediately use live LibSharedMedia font changes.
+
+### Optimized
+- **Mana / Energy Spark `OnUpdate`**: Cached active bar/spark/mode on events and cached rendered spark size/color/visibility in `RenderPhase` so steady-state frames only update `SetPoint`.
+- **Nameplate Target Switching & Hot Paths**: Cached `nonTargetAlpha` and `nameplateTargetHighlight`, hoisted `UnitExists("target")` outside nameplate loops, filtered `UNIT_PET` on party/raid Target/Focus highlight updates, cached Elite/Rare atlas availability, collapsed `GetNetStats()` to a single call on cast start, and used upvalued `format`/`floor` in `brunraid_status` and `FormatZero`.
+
 ## v2.5.4
 
 ### Added

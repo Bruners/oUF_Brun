@@ -75,7 +75,7 @@ ns.siValue = siValue
 -- Secret-safe zero-suppression: returns "" when amount is 0, or `text` when amount > 0.
 local function FormatZero(amount, text)
 	if WrapString and TruncateWhenZero and StripHyperlinks then
-		local link = WrapString(TruncateWhenZero(amount), "|Hitem:", string.format("|h%s|h", text))
+		local link = WrapString(TruncateWhenZero(amount), "|Hitem:", format("|h%s|h", text))
 		return StripHyperlinks(link, true, false, false, false, true)
 	end
 	return TruncateWhenZero and TruncateWhenZero(amount) or text
@@ -205,11 +205,11 @@ RegisterTag("brunraid_status", "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION PLAYE
 	if not m then return end
 	if issecretvalue(m) or issecretvalue(n) then
 		if UnitHealthPercent and CurveConstants and CurveConstants.ScaleTo100 then
-			return string.format("%d%%", UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
+			return format("%d%%", UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
 		end
 		return siValue(n)
 	end
-	return m == 0 and "0%" or string.format("%d%%", math.floor(n / m * 100))
+	return m == 0 and "0%" or format("%d%%", floor(n / m * 100))
 end)
 
 RegisterTag("afkdnd", "PLAYER_FLAGS_CHANGED", function(u)

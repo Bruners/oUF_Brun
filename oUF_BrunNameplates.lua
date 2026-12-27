@@ -18,6 +18,8 @@ local reapplyingSize = false
 local hookedBlizzardDriver = false
 local spawnedNameplates = {}
 local activeNameplates = {}
+local cachedNonTargetAlpha = 0.75
+local cachedTargetHighlight = true
 
 local function IsFrameForbidden(frame)
 	if not frame then return true end
@@ -73,20 +75,32 @@ local function GetNameplateNonTargetAlpha()
 	return ns.GetNameplateNonTargetAlpha and ns.GetNameplateNonTargetAlpha() or 0.75
 end
 
+local function SyncNameplateCache(opts)
+	cachedNonTargetAlpha = GetNameplateNonTargetAlpha()
+	if opts == nil then
+		opts = ns.GetOptionsDB and ns.GetOptionsDB() or nil
+	end
+	cachedTargetHighlight = (not opts or opts.nameplateTargetHighlight ~= false)
+end
+
 local function GetNameTag(showLevel)
 	return showLevel and "[difficulty][level]|r [NormalName]" or "[NormalName]"
 end
 
-local function UpdateNameplateAlpha(frame)
+local function UpdateNameplateAlpha(frame, nonTargetAlpha, hasTarget)
 	if IsFrameForbidden(frame) then return end
 
-	local nonTargetAlpha = GetNameplateNonTargetAlpha()
+	if nonTargetAlpha == nil then
+		nonTargetAlpha = cachedNonTargetAlpha
+	end
 	if nonTargetAlpha >= 0.99 or not frame.__unit then
 		frame:SetAlpha(1)
 		return
 	end
 
-	local hasTarget = UnitExists("target")
+	if hasTarget == nil then
+		hasTarget = UnitExists("target")
+	end
 	if not issecretvalue(hasTarget) and not hasTarget then
 		frame:SetAlpha(1)
 		return
@@ -232,10 +246,11 @@ function ns.ApplyNameplateSettings()
 	ReapplyNameplateSize()
 
 	local opts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
+	SyncNameplateCache(opts)
 	local showLevel = (opts.nameplateShowLevel ~= false)
 	local showHealth = (opts.nameplateShowHealth ~= false)
 	local colorThreat = (opts.nameplateColorThreat ~= false)
-	local hlOn = (opts.nameplateTargetHighlight ~= false)
+	local hlOn = cachedTargetHighlight
 	local nameTag = GetNameTag(showLevel)
 	local auraSize = GetNameplateAuraSize()
 	local npFontSize = GetNameplateFontSize()
@@ -245,6 +260,7 @@ function ns.ApplyNameplateSettings()
 	local fontFlags = ns.GetFontFlags and ns.GetFontFlags() or "OUTLINE"
 	local fontOff = ns.GetFontSizeOffset and ns.GetFontSizeOffset() or 0
 	local debuffOffsetY = math.max(15, npFontSize + fontOff + 7)
+	local hasTarget = UnitExists("target")
 
 	for frame in pairs(spawnedNameplates) do
 		if not IsFrameForbidden(frame) then
@@ -300,7 +316,7 @@ function ns.ApplyNameplateSettings()
 				end
 			end
 			if isActive then
-				UpdateNameplateAlpha(frame)
+				UpdateNameplateAlpha(frame, cachedNonTargetAlpha, hasTarget)
 			end
 		end
 	end
@@ -313,6 +329,7 @@ function ns.SpawnNameplates(self)
 	if not self or not self.SpawnNamePlates then return end
 
 	self:SetActiveStyle("BrunNameplate")
+	SyncNameplateCache(opts)
 	nameplateDriver = self:SpawnNamePlates("oUF_BrunNameplate")
 
 	if nameplateDriver then
@@ -330,8 +347,7 @@ function ns.SpawnNameplates(self)
 
 		nameplateDriver:SetAddedCallback(function(frame)
 			activeNameplates[frame] = true
-			local curOpts = ns.GetOptionsDB and ns.GetOptionsDB() or {}
-			if curOpts.nameplateTargetHighlight == false then
+			if cachedTargetHighlight == false then
 				if frame.DisableElement then
 					if frame.TargetIndicator then frame:DisableElement("TargetIndicator") end
 					if frame.FocusIndicator then frame:DisableElement("FocusIndicator") end
@@ -339,7 +355,7 @@ function ns.SpawnNameplates(self)
 				if frame.TargetIndicator then frame.TargetIndicator:Hide() end
 				if frame.FocusIndicator then frame.FocusIndicator:Hide() end
 			end
-			UpdateNameplateAlpha(frame)
+			UpdateNameplateAlpha(frame, cachedNonTargetAlpha)
 		end)
 
 		nameplateDriver:SetRemovedCallback(function(frame)
@@ -362,8 +378,10 @@ npWatcher:RegisterEvent("UI_SCALE_CHANGED")
 npWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 npWatcher:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_TARGET_CHANGED" then
+		local alpha = cachedNonTargetAlpha
+		local hasTarget = UnitExists("target")
 		for frame in pairs(activeNameplates) do
-			UpdateNameplateAlpha(frame)
+			UpdateNameplateAlpha(frame, alpha, hasTarget)
 		end
 	elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
 		ReapplyNameplateSize()
